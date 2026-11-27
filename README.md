@@ -1,69 +1,91 @@
-# Immersive 3D Particle Portfolio
+# blxnkl1 — Blank the First
 
-An ultra-high-performance, creative portfolio website that blends cutting-edge Full-stack engineering with minimalist aesthetics. Powered by **Next.js**, **Three.js (React Three Fiber)**, and **Framer Motion**, this project orchestrates a massive system of **500,000 dynamic particles** that fluidly morph across 7 distinct geometric states based on precise frame-accurate scroll timelines.
+The official website of **blxnkl1**, an independent technology group building its own software, research, games, and security products.
 
----
+- Four divisions: `blxnkl1 apps`, `blxnkl1 labs`, `blxnkl1 games`, `blxnkl1 sec`
+- Bilingual: English (`/`) and Persian (`/fa`, RTL)
+- Dual theme: dark (default) and light, persisted with no flash of the wrong theme
+- Hero identity: a GPU-morphed particle field that forms the `[ ]` brand brackets
 
-## Core Architecture & Visual Milestones
+## Stack
 
-The entire experience is driven by a unified WebGL canvas acting as a backend-driven particle matrix, shifting shapes dynamically as the user scrolls through the presentation:
+| Concern | Choice | Notes |
+|---|---|---|
+| Framework | Next.js 16 (App Router) | `output: "export"` — static HTML, no server |
+| UI | React 19 + Tailwind CSS 3 | design tokens are CSS variables (`src/app/globals.css`) |
+| 3D | three.js + @react-three/fiber | custom shader, two morph targets on the GPU |
+| Motion | Framer Motion | entrance reveals only; honours reduced motion |
+| Fonts | Inter (Latin) + Vazirmatn (Persian) | `next/font/google`, `display: swap` |
+| Content | Typed repository content + CMS boundary | see `docs/rebrand/DECISIONS.md` |
+| Deploy | GitHub Pages | `.github/workflows/deploy.yml` → `./out`, `public/CNAME` |
 
-* **00. Loading Phase (Starburst Spiral Galaxy):** A dual-arm logarithmic spiral with a hyper-dense glowing core, optimizing draw range dynamically ($45k \to 500k$ particles) to maximize rendering performance during server-side boots.
-* **01. Hero Section (The Infinity Loop):** The galaxy condenses into a mathematically pure infinity symbol ($\infty$), establishing the core brand identity: *"Infinity is in our DNA."*
-* **02. About Section (3D Interactive Cube):** Particles wrap into a solid 3D cube matching a bespoke, accumulated typography fade effect where words lock into full brightness step-by-step.
-* **03. Technologies (Dynamic Wavy Plane):** A complex, real-time wave simulation displacement utilizing trigonometric offsets running smoothly at 60FPS.
-* **04. Works Section (Double-Helix DNA Strand):** Particles re-map into an intricate, twisting DNA structure showcasing engineering complexity.
-* **05. Process Section (Whirlpool Vortex):** A fast-spinning particle vortex utilizing angular velocity matrices.
-* **06. Contact Section (Mount Damavand Geometric Cone):** A mathematical tribute utilizing power-based concave distribution formulas, natural ridge noise, and crater rim simulation to form the iconic silhouette of Mt. Damavand.
+## Commands
 
----
+```bash
+npm install
+npm run dev        # local development
+npm run build      # production static export → ./out (type-checked)
+npm run typecheck  # tsc --noEmit
+npm run lint       # eslint
+```
 
-## Tech Stack
+`npm start` is not applicable: the project is exported statically. Serve `./out` with any static
+file server to preview a production build.
 
-* **Framework:** Next.js 15 (App Router, Client-side Optimization)
-* **3D Engine:** Three.js / React Three Fiber (@react-three/fiber)
-* **Animation & Orchestration:** Framer Motion (Scroll-linked micro-interactions & matrix timelines)
-* **Styling:** Tailwind CSS
-* **Language:** TypeScript (Strictly typed vectors and matrices)
-* **DevOps & Deployment:** Docker / Docker Compose
+## Project structure
 
----
+```
+src/
+├── app/
+│   ├── (en)/[[...slug]]/page.tsx      English routes (/, /apps, /products/fukan, …)
+│   ├── (fa)/fa/[[...slug]]/page.tsx   Persian routes under /fa
+│   ├── (en)/layout.tsx                <html lang="en" dir="ltr">
+│   ├── (fa)/fa/layout.tsx             <html lang="fa" dir="rtl">
+│   ├── global-not-found.tsx           static 404 for both locales
+│   ├── sitemap.ts, robots.ts          generated at build time
+│   └── globals.css                    design tokens + components
+├── components/
+│   ├── brand/, layout/, ui/, cards/   presentation
+│   ├── home/, views/                  page composition
+│   ├── projects/ProjectExplorer.tsx   division/status/type filtering
+│   └── visual/                        particle field + per-page shapes
+├── content/                           divisions, products, projects, updates, routes
+├── i18n/                              locale config, dictionaries (en/fa), text helpers
+└── lib/
+    ├── particles/shapes.ts            procedural shape generators
+    ├── cms/                           provider-agnostic updates adapter
+    ├── routes.tsx                     route resolution per locale
+    └── seo.ts                         metadata, hreflang, JSON-LD
+```
 
-## Optimization & Performance Engineering
+Each locale has **one** catch-all route that resolves segments through
+`src/lib/routes.tsx`, so the route table lives in one typed place; both locales share the same
+view components.
 
-Handling half a million particles on a single web thread requires meticulous performance guards:
-* **Dynamic Draw Ranges:** Prevents GPU bottlenecks by scaling particles instantly based on loading states.
-* **Array Memoization:** Heavily leverages `useMemo` to pre-allocate memory space (`Float32Array`) for all 7 structural forms, completely avoiding garbage collection overhead during transitions.
-* **Linear Interpolation (Lerp):** Smooths structural morphing and color shifts (`mat.color.lerpColors`) across custom ease-in-out cubic bezier curves.
+## Content policy (important)
 
----
+The catalogue contains the project names the owner nominated (Fukan, Damyar, Tachyon, MCCI,
+Tesseract). Their public descriptions, statuses, and links **could not be verified** during the
+rebuild, so every entry is marked `review: "draft"`. Drafts render with a visible notice and never
+include invented release dates, links, screenshots, or capability claims.
 
-## Getting Started
+To publish an entry: confirm the facts with the owner, replace the summary, set the real status,
+and change `review` to `"verified"` in `src/content/products.ts` or `src/content/projects.ts`.
+Divisions without a verified entry show an explicit empty state rather than filler projects.
 
-### Prerequisites
+## Updates feed (CMS)
 
-Ensure you have [Node.js](https://nodejs.org/) and [Docker](https://www.docker.com/) installed.
+`/updates` reads through a normalised adapter (`src/lib/cms`). Without CMS environment variables it
+uses the repository fallback in `src/content/updates.ts`. To use Directus, set `DIRECTUS_URL` and
+`DIRECTUS_TOKEN` at build time — the collection schema and setup steps are documented in
+`docs/rebrand/IMPLEMENTATION_STATUS.md`.
 
-Install dependencies:
+## Documentation
 
-Bash
- npm install
- Run the development server:
+All rebrand documentation lives in [`docs/rebrand`](docs/rebrand):
+technical audit, current architecture, implementation plan, risk assessment, brand identity,
+design system, decisions, implementation status, and QA report.
 
-Bash
- npm run dev
+## License
 
-#### Development
-
-Production Deployment via Docker
-The project is fully dockerized to ensure absolute environment replication across staging and production servers.
-
-To spin up the optimized production container, simply run:
-
-Bash
- docker-compose up --build -d
-
-This commands will compile the Next.js production build, optimize asset paths, and launch a background container ready to serve traffic.
-
-##### License
-Distributed under the MIT License. See LICENSE for more information.
+No license file is present in this repository; all rights reserved by the owner.

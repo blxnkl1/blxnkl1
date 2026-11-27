@@ -1,3 +1,632 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+   blxnkl1 design tokens
+   Dark = primary identity. Light = near-white with deep-green ink.
+   Themes switch on <html data-theme="dark|light">, set before first paint by
+   the inline ThemeScript in the locale root layout.
+--------------------------------------------------------------------------- */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #070d0d;
+  --surface: #101c19;
+  --surface-2: #16241f;
+  --border: rgba(85, 230, 183, 0.14);
+  --border-strong: rgba(85, 230, 183, 0.28);
+
+  --fg: #e9fff7;
+  --muted: #9db8ad;
+  --faint: #7a9288;
+
+  --primary: #55e6b7;
+  --secondary: #a9ffe0;
+  --accent: #55b58a;
+  --danger: #ff8f8f;
+
+  --div-apps: #55e6b7;
+  --div-labs: #7aa8ff;
+  --div-games: #c08bff;
+  --div-sec: #55e3ee;
+
+  --particle: #55e6b7;
+  --particle-alt: #a9ffe0;
+  --particle-blend: additive;
+  --particle-opacity: 0.9;
+  --veil: rgba(7, 13, 13, 0.9);
+  --header-bg: rgba(7, 13, 13, 0.82);
+  --hero-veil: radial-gradient(80% 60% at 68% 42%, rgba(85, 230, 183, 0.13), transparent 70%);
+  --shadow-card: 0 1px 0 rgba(233, 255, 247, 0.04), 0 24px 60px -40px rgba(0, 0, 0, 0.9);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f7faf8;
+  --surface: #ffffff;
+  --surface-2: #eff5f1;
+  --border: rgba(20, 35, 28, 0.14);
+  --border-strong: rgba(20, 35, 28, 0.3);
+
+  --fg: #14231c;
+  --muted: #4a6157;
+  --faint: #5a7166;
+
+  --primary: #174b38;
+  --secondary: #236b4d;
+  --accent: #55b58a;
+  --danger: #b42318;
+
+  --div-apps: #0f7a55;
+  --div-labs: #2456c7;
+  --div-games: #6b33c7;
+  --div-sec: #0b6e80;
+
+  --particle: #1d5a43;
+  --particle-alt: #236b4d;
+  --particle-blend: normal;
+  --particle-opacity: 0.5;
+  --veil: rgba(247, 250, 248, 0.93);
+  --header-bg: rgba(247, 250, 248, 0.85);
+  --hero-veil: radial-gradient(80% 60% at 68% 42%, rgba(23, 75, 56, 0.07), transparent 70%);
+  --shadow-card: 0 1px 0 rgba(20, 35, 28, 0.03), 0 20px 44px -36px rgba(20, 35, 28, 0.45);
+}
+
+/* ---------------------------------------------------------------------------
+   Base
+--------------------------------------------------------------------------- */
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  /* NOTE: the page background lives on `html` only. The particle canvas is a
+     fixed layer at `-z-10`; an opaque `body` background would paint over it
+     (body is an in-flow block, negative-z layers paint beneath it). Keeping the
+     colour on the root element means the canvas stays visible above the page
+     background and below all content. */
+  body {
+    color: var(--fg);
+    font-family: var(--font-inter), var(--font-vazirmatn), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01" 1, "cv11" 1;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Persian: dedicated typeface, taller line box, no Latin tracking tricks. */
+  :lang(fa),
+  [lang="fa"] {
+    font-family: var(--font-vazirmatn), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    line-height: 1.95;
+    font-feature-settings: "ss01" 1;
+  }
+
+  :lang(fa) .eyebrow,
+  :lang(fa) .tracking-eyebrow,
+  :lang(fa) .tracking-brand {
+    letter-spacing: 0.04em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  :lang(fa) h1,
+  :lang(fa) h2,
+  :lang(fa) h3 {
+    letter-spacing: 0;
+    line-height: 1.5;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--bg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  /* Skip link — visible only on focus. */
+  .skip-link {
+    position: fixed;
+    inset-inline-start: 1rem;
+    inset-block-start: 1rem;
+    z-index: 100;
+    transform: translateY(-200%);
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border-strong);
+    padding: 0.75rem 1rem;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Components
+--------------------------------------------------------------------------- */
+
+@layer components {
+  .page-shell {
+    width: 100%;
+    max-width: 78rem;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+
+  @media (min-width: 768px) {
+    .page-shell {
+      padding-inline: 2.5rem;
+    }
+  }
+
+  .section {
+    position: relative;
+    padding-block: 5rem;
+    border-block-start: 1px solid var(--border);
+  }
+
+  /* Translucent page surface: the particle field stays faintly visible behind
+     content without compromising text contrast. */
+  .section-veil {
+    background-color: var(--veil);
+  }
+
+  .header-surface {
+    background-color: var(--header-bg);
+  }
+
+  /* In-page section navigation: sticky under the header, one active section. */
+  .section-nav {
+    position: sticky;
+    inset-block-start: 4.5rem;
+    z-index: 40;
+    background-color: var(--bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .section-nav-link {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--faint);
+    transition:
+      color 0.25s ease,
+      border-color 0.25s ease,
+      background-color 0.25s ease;
+  }
+
+  .section-nav-link:hover {
+    color: var(--fg);
+    border-color: var(--border);
+  }
+
+  .section-nav-link.is-active {
+    color: var(--fg);
+    border-color: var(--border-strong);
+    background-color: var(--surface-2);
+  }
+
+  .section-nav-dot {
+    inline-size: 4px;
+    block-size: 4px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.45;
+  }
+
+  .section-nav-link.is-active .section-nav-dot {
+    background: var(--primary);
+    opacity: 1;
+  }
+
+  :lang(fa) .section-nav-link {
+    font-family: var(--font-vazirmatn), sans-serif;
+    font-size: 0.75rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .section {
+      padding-block: 7rem;
+    }
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.6875rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .eyebrow::before {
+    content: "";
+    inline-size: 1.75rem;
+    block-size: 1px;
+    background: currentColor;
+    opacity: 0.6;
+  }
+
+  .display {
+    font-size: clamp(2.5rem, 7vw, 5.25rem);
+    line-height: 0.94;
+    letter-spacing: -0.035em;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  :lang(fa) .display {
+    line-height: 1.3;
+    letter-spacing: 0;
+    text-transform: none;
+    font-weight: 700;
+  }
+
+  .title-lg {
+    font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+    line-height: 1.06;
+    letter-spacing: -0.025em;
+    font-weight: 600;
+  }
+
+  :lang(fa) .title-lg {
+    line-height: 1.45;
+  }
+
+  .body-copy {
+    color: var(--muted);
+    font-size: 1rem;
+    line-height: 1.75;
+  }
+
+  .card {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    box-shadow: var(--shadow-card);
+    transition:
+      border-color 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .card-interactive:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+  }
+
+  .card-interactive:focus-within {
+    border-color: var(--primary);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-block-size: 2.875rem;
+    padding-inline: 1.25rem;
+    border-radius: 0.5rem;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.6875rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    border: 1px solid var(--border-strong);
+    color: var(--fg);
+    transition:
+      background-color 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :lang(fa) .btn {
+    letter-spacing: 0;
+    font-family: var(--font-vazirmatn), sans-serif;
+    font-size: 0.8125rem;
+    text-transform: none;
+  }
+
+  .btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .btn-solid {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--bg);
+    font-weight: 600;
+  }
+
+  .btn-solid:hover {
+    background: var(--secondary);
+    border-color: var(--secondary);
+    color: var(--bg);
+  }
+
+  [data-theme="light"] .btn-solid:hover {
+    background: var(--secondary);
+    border-color: var(--secondary);
+    color: #f7faf8;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--border);
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.625rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  :lang(fa) .chip {
+    font-family: var(--font-vazirmatn), sans-serif;
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 0.6875rem;
+  }
+
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-inline-size: 3.5rem;
+    min-block-size: 2.25rem;
+    padding: 0.45rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.6875rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition:
+      border-color 0.25s ease,
+      color 0.25s ease,
+      background-color 0.25s ease;
+  }
+
+  :lang(fa) .filter-chip {
+    font-family: var(--font-vazirmatn), sans-serif;
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 0.75rem;
+  }
+
+  .filter-chip:hover {
+    color: var(--fg);
+    border-color: var(--border-strong);
+  }
+
+  .filter-chip[aria-pressed="true"] {
+    color: var(--bg);
+    background: var(--primary);
+    border-color: var(--primary);
+  }
+
+  .grid-hairlines {
+    background-image:
+      linear-gradient(to right, var(--border) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    background-size: 4.5rem 4.5rem;
+    mask-image: radial-gradient(70% 60% at 50% 30%, black, transparent 100%);
+    -webkit-mask-image: radial-gradient(70% 60% at 50% 30%, black, transparent 100%);
+  }
+
+  .hero-veil {
+    background-image: var(--hero-veil);
+  }
+
+  /* Interior pages: the formation is a backdrop, so it fades out on the side
+     where the reading column sits (mirrored automatically in RTL). */
+  .particle-mask {
+    mask-image: linear-gradient(to left, black 45%, transparent 64%);
+    -webkit-mask-image: linear-gradient(to left, black 45%, transparent 64%);
+  }
+
+  [dir="rtl"] .particle-mask {
+    mask-image: linear-gradient(to right, black 45%, transparent 64%);
+    -webkit-mask-image: linear-gradient(to right, black 45%, transparent 64%);
+  }
+
+  .hero-fade {
+    background: linear-gradient(180deg, transparent 0%, transparent 70%, var(--bg) 100%);
+  }
+
+  .link-underline {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--fg);
+    text-decoration: none;
+  }
+
+  .link-underline::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-end: -0.25rem;
+    block-size: 1px;
+    inline-size: 100%;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  [dir="rtl"] .link-underline::after {
+    transform-origin: right;
+  }
+
+  .link-underline:hover::after,
+  .link-underline:focus-visible::after {
+    transform: scaleX(1);
+  }
+
+  .nav-link {
+    position: relative;
+    padding-block: 0.5rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    transition: color 0.25s ease;
+  }
+
+  :lang(fa) .nav-link {
+    font-size: 0.875rem;
+    letter-spacing: 0;
+  }
+
+  .nav-link:hover,
+  .nav-link[aria-current="page"] {
+    color: var(--fg);
+  }
+
+  .nav-link[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: -0.15rem;
+    block-size: 1px;
+    background: var(--primary);
+  }
+
+  .surface-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+  }
+
+  .accent-rule {
+    block-size: 2px;
+    inline-size: 2.25rem;
+    background: var(--accent-division, var(--primary));
+    border-radius: 999px;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .stack-safe {
+    overflow-wrap: anywhere;
+  }
+
+  .division-accent {
+    color: var(--accent-division, var(--primary));
+  }
+
+  .division-border {
+    border-color: color-mix(in srgb, var(--accent-division, var(--primary)) 45%, transparent);
+  }
+
+  .division-glow {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-division, var(--primary)) 22%, transparent);
+  }
+
+  .mono-label {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.625rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  :lang(fa) .mono-label {
+    font-family: var(--font-vazirmatn), sans-serif;
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 0.6875rem;
+  }
+}
