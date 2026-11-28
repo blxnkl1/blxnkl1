@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
   experimental: {
     globalNotFound: true,
   },
+  /** Keep the development overlay out of design QA screenshots. */
+  devIndicators: false,
 };
 
 export default nextConfig;

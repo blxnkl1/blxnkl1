@@ -27,8 +27,8 @@ const config: Config = {
         sec: "var(--div-sec)",
       },
       fontFamily: {
-        sans: ["var(--font-inter)", "var(--font-vazirmatn)", "ui-sans-serif", "system-ui", "sans-serif"],
-        fa: ["var(--font-vazirmatn)", "var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["var(--font-space)", "var(--font-vazirmatn)", "ui-sans-serif", "system-ui", "sans-serif"],
+        fa: ["var(--font-vazirmatn)", "var(--font-space)", "ui-sans-serif", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       letterSpacing: {

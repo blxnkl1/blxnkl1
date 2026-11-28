@@ -1,14 +1,15 @@
-import { Inter, Vazirmatn } from "next/font/google";
+import { Space_Grotesk, Vazirmatn } from "next/font/google";
 
 /**
- * Inter carries the Latin brand typography (tight tracking, geometric),
+ * Space Grotesk carries the Latin brand typography (geometric, tight tracking),
  * Vazirmatn is the Persian face — proper Persian shaping, numerals and spacing.
  * Both expose CSS variables consumed by globals.css / tailwind.config.ts.
  */
-export const inter = Inter({
+export const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
-  variable: "--font-inter",
+  variable: "--font-space",
 });
 
 export const vazirmatn = Vazirmatn({
@@ -17,4 +18,4 @@ export const vazirmatn = Vazirmatn({
   variable: "--font-vazirmatn",
 });
 
-export const fontVariables = `${inter.variable} ${vazirmatn.variable}`;
+export const fontVariables = `${spaceGrotesk.variable} ${vazirmatn.variable}`;
