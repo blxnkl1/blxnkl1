@@ -5,3 +5,44 @@
  * reference, which would break the bootstrap script.
  */
 export const THEME_STORAGE_KEY = "blxnkl1-theme";
+
+export type SceneTheme = "dark" | "light";
+
+/**
+ * Section 08 bracket parameters that differ per theme, kept with the theme
+ * configuration so the scene never grows its own scattered light/dark branches.
+ *
+ * The bracket outline itself is shared (`bracketGeometry.ts`) and must not be
+ * changed from here — only the framing and finish. The light theme sits the mark
+ * a little higher, smaller and lighter so it supports the headline on a pale
+ * backdrop instead of competing with it; the dark theme keeps its approved
+ * appearance exactly.
+ */
+export const FINALE_MARK_APPEARANCE = {
+  dark: {
+    scale: 0.7,
+    rise: 0.1,
+    color: "#0B3A28",
+    emissive: "#0DBB70",
+    emissiveIntensity: 0.42,
+    metalness: 0.8,
+    roughness: 0.26,
+    opacity: 1,
+    edgeColor: "#42E69A",
+    edgeOpacity: 0.22,
+  },
+  light: {
+    scale: 0.48,
+    rise: 0.2,
+    color: "#2C7F60",
+    emissive: "#0B8F57",
+    emissiveIntensity: 0.18,
+    // Softer, less mirror-like finish so the mark cannot mirror the pale
+    // background back at the headline.
+    metalness: 0.45,
+    roughness: 0.5,
+    opacity: 0.72,
+    edgeColor: "#087A49",
+    edgeOpacity: 0.1,
+  },
+} as const satisfies Record<SceneTheme, Record<string, number | string>>;

@@ -3,10 +3,11 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import dynamic from "next/dynamic";
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import BrandMark from "@/components/brand/BrandMark";
 import type { Locale } from "@/i18n/config";
 import type { NarrativeProgressRef } from "./scroll";
+import type { CinematicTransitionState } from "./transition/types";
 
 const SceneCanvas = dynamic(() => import("./scene/SceneCanvas"), {
   ssr: false,
@@ -40,6 +41,10 @@ function StaticBackdrop({ showMark = false }: { showMark?: boolean }) {
 
 interface NarrativeSceneProps {
   progressRef: NarrativeProgressRef;
+  /** Cinematic hourglass transition state (separate from section content). */
+  transitionRef?: React.MutableRefObject<CinematicTransitionState>;
+  /** True while a cinematic transition is running. */
+  transitioning?: boolean;
   theme: "dark" | "light";
   reducedMotion: boolean;
   locale: Locale;
@@ -48,7 +53,7 @@ interface NarrativeSceneProps {
   onSceneReady?: () => void;
 }
 
-export default function NarrativeScene({ progressRef, theme, reducedMotion, locale, active, onSceneReady }: NarrativeSceneProps) {
+export default function NarrativeScene({ progressRef, transitionRef, transitioning, theme, reducedMotion, locale, active, onSceneReady }: NarrativeSceneProps) {
   const [mounted, setMounted] = useState(false);
   const [webgl, setWebgl] = useState<boolean | null>(null);
 
@@ -63,9 +68,28 @@ export default function NarrativeScene({ progressRef, theme, reducedMotion, loca
     }
   }, []);
 
+  const readySentRef = useRef(false);
+  const markReady = useCallback(() => {
+    if (readySentRef.current) return;
+    readySentRef.current = true;
+    onSceneReady?.();
+  }, [onSceneReady]);
+
+  /**
+   * The loader holds at 099 until the hero organism has drawn a real frame.
+   * Without WebGL the static backdrop is ready immediately; with WebGL the
+   * first-frame callback is preferred, and the daylight timer below is only a
+   * safety net so a blank canvas can never stall the experience.
+   */
   useEffect(() => {
-    if (mounted && webgl !== null) onSceneReady?.();
-  }, [mounted, webgl, onSceneReady]);
+    if (!mounted || webgl === null) return;
+    if (webgl === false) {
+      markReady();
+      return;
+    }
+    const fallback = window.setTimeout(markReady, 5000);
+    return () => window.clearTimeout(fallback);
+  }, [mounted, webgl, markReady]);
 
   const fallback = <StaticBackdrop showMark />;
 
@@ -75,10 +99,13 @@ export default function NarrativeScene({ progressRef, theme, reducedMotion, loca
         <SceneBoundary fallback={fallback}>
           <SceneCanvas
             progressRef={progressRef}
+            transitionRef={transitionRef}
+            transitioning={transitioning}
             theme={theme}
             reducedMotion={reducedMotion}
             locale={locale}
             active={active}
+            onHeroReady={markReady}
           />
         </SceneBoundary>
       ) : (

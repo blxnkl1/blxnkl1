@@ -15,6 +15,9 @@ import NarrativeMenu from "./NarrativeMenu";
 import NarrativeScene from "./NarrativeScene";
 import NarrativeSections from "./NarrativeSections";
 import { createNarrativeProgress } from "./scroll";
+import { useCinematicSectionTransitions } from "@/components/narrative/transition/useCinematicSectionTransitions";
+import { CINEMATIC_TRANSITIONS } from "@/components/narrative/transition/transitions";
+import CinematicSectionTransition from "@/components/narrative/transition/CinematicSectionTransition";
 
 const MOTION_STORAGE_KEY = "blxnkl1-reduce-motion";
 const SECTION_IDS: ChapterId[] = [
@@ -286,16 +289,23 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     };
   }, [menuOpen]);
 
+  // Cinematic hourglass section transitions (reusable; state separate from content).
+  const cinematic = useCinematicSectionTransitions({
+    boundaries: CINEMATIC_TRANSITIONS,
+    reducedMotion: reduceMotion,
+    disabled: menuOpen || !ready,
+  });
+
   /** Glitch burst on chapter change (disabled under reduced motion). */
   useEffect(() => {
-    if (reduceMotion || chapter === 0) return;
+    if (reduceMotion || chapter === 0 || cinematic.transitioning) return;
     const root = document.documentElement;
     root.classList.remove("narrative-glitch");
     void root.offsetWidth;
     root.classList.add("narrative-glitch");
     const timeout = window.setTimeout(() => root.classList.remove("narrative-glitch"), 340);
     return () => window.clearTimeout(timeout);
-  }, [chapter, reduceMotion]);
+  }, [chapter, reduceMotion, cinematic.transitioning]);
 
   const toggleTheme = useCallback(() => {
     const root = document.documentElement;
@@ -331,10 +341,14 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   );
 
   const activeChapter = content.chapters[chapter] ?? content.chapters[0];
-  const sceneRunning = sceneActive && !menuOpen;
+  const sceneRunning = (sceneActive || cinematic.transitioning) && !menuOpen;
 
   return (
-    <div className={`narrative-root ${ready ? "is-ready" : ""} ${reduceMotion ? "is-reduced" : ""}`}>
+    <div
+      className={`narrative-root ${ready ? "is-ready" : ""} ${reduceMotion ? "is-reduced" : ""} ${
+        cinematic.transitioning ? "is-cinematic-transition" : ""
+      }`}
+    >
       {preferenceReady ? (
         <NarrativeLoader
           reducedMotion={reduceMotion}
@@ -347,6 +361,8 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
 
       <NarrativeScene
         progressRef={progressRef}
+        transitionRef={cinematic.transitionRef}
+        transitioning={cinematic.transitioning}
         theme={theme}
         reducedMotion={reduceMotion}
         locale={locale}
@@ -375,7 +391,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         onSelect={handleMenuSelect}
       />
 
-      <main id="narrative-main" className="narrative-main">
+      <main id="narrative-main" className="narrative-main" inert={menuOpen}>
         <NarrativeSections
           locale={locale}
           content={content}
@@ -394,6 +410,25 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         />
       </main>
 
+      {/* Single cinematic-transition indicator (fixed overlay; enabled
+          boundaries only). Its visibility/direction are derived from the live
+          measured boundary + scroll position, in both directions. */}
+      {cinematic.indicatorBoundaryId ? (
+        <CinematicSectionTransition
+          id={cinematic.indicatorBoundaryId}
+          active
+          transitioning={cinematic.transitioning}
+          direction={cinematic.indicatorDirection}
+          label={
+            cinematic.indicatorDirection === -1
+              ? content.ui.transitionPrev[locale]
+              : content.ui.transitionNext[locale]
+          }
+          onTrigger={cinematic.trigger}
+          reducedMotion={reduceMotion}
+        />
+      ) : null}
+
       <NarrativeDock
         locale={locale}
         content={content}
@@ -402,6 +437,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         reduceMotion={reduceMotion}
         onToggleMotion={toggleMotion}
         barRef={barRef}
+        inert={menuOpen}
       />
 
       <noscript>

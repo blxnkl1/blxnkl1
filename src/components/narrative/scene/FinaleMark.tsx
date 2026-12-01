@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { getBracketMarkGeometries } from "@/components/brand/bracketGeometry";
+import { FINALE_MARK_APPEARANCE } from "@/lib/theme";
 import { clamp, easeOutCubic, lerp } from "../math";
 import type { NarrativeProgressRef } from "../scroll";
 import type { SceneInput } from "./useSceneInput";
@@ -50,19 +51,18 @@ export default function FinaleMark({ progressRef, inputRef, theme, reducedMotion
   );
 
   useEffect(() => {
-    if (theme === "light") {
-      material.color.set("#063B27");
-      material.emissive.set("#087A49");
-      material.emissiveIntensity = 0.34;
-      edgeMaterial.color.set("#087A49");
-      edgeMaterial.opacity = 0.16;
-    } else {
-      material.color.set("#0B3A28");
-      material.emissive.set("#0DBB70");
-      material.emissiveIntensity = 0.42;
-      edgeMaterial.color.set("#42E69A");
-      edgeMaterial.opacity = 0.22;
-    }
+    // Theme finish comes from the central scene configuration; the geometry is
+    // shared and never varies by theme.
+    const appearance = FINALE_MARK_APPEARANCE[theme];
+    material.color.set(appearance.color);
+    material.emissive.set(appearance.emissive);
+    material.emissiveIntensity = appearance.emissiveIntensity;
+    material.metalness = appearance.metalness;
+    material.roughness = appearance.roughness;
+    material.opacity = appearance.opacity;
+    material.transparent = appearance.opacity < 1;
+    edgeMaterial.color.set(appearance.edgeColor);
+    edgeMaterial.opacity = appearance.edgeOpacity;
     material.needsUpdate = true;
   }, [theme, material, edgeMaterial]);
 
@@ -89,8 +89,12 @@ export default function FinaleMark({ progressRef, inputRef, theme, reducedMotion
     const portrait = camera.aspect < 0.95;
 
     const eased = easeOutCubic(clamp(arrival));
-    const ringY = visibleHeight * (portrait ? 0.14 : 0.1);
-    const ringScale = portrait ? 0.8 : 1.0;
+    const appearance = FINALE_MARK_APPEARANCE[theme];
+    const ringY = visibleHeight * (portrait ? appearance.rise * 1.4 : appearance.rise);
+    // Framing comes from the theme configuration: geometry is unchanged, only
+    // the group scale and position (light sits smaller and higher above the
+    // headline so the two do not compete).
+    const ringScale = (portrait ? 0.8 : 1.0) * appearance.scale;
     const time = state.clock.elapsedTime * (reducedMotion ? 0.15 : 1);
     const input = inputRef.current;
 

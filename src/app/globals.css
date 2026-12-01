@@ -44,6 +44,7 @@
   --particle-alt: #a2ffd0;
   --particle-blend: additive;
   --particle-opacity: 0.9;
+  --particle-size: 2.4;
   --veil: rgba(8, 12, 10, 0.9);
   --header-bg: rgba(8, 12, 10, 0.82);
   --hero-veil: radial-gradient(80% 60% at 68% 42%, rgba(66, 230, 154, 0.13), transparent 70%);
@@ -84,7 +85,8 @@
   --n-about-card: linear-gradient(145deg, rgba(91, 132, 174, 0.25), rgba(10, 24, 39, 0.58));
   --n-about-border: rgba(190, 218, 255, 0.22);
 
-  --n-menu-bg: rgba(8, 12, 10, 0.97);
+  --n-menu-backdrop: rgba(8, 12, 10, 0.82);
+  --n-menu-blur: blur(24px) saturate(120%);
   --n-menu-fg: #f5f9f6;
   --n-menu-muted: #c9dccf;
 
@@ -138,10 +140,13 @@
   --div-games: #6b33c7;
   --div-sec: #a15c00;
 
-  --particle: #1d5a43;
-  --particle-alt: #0f7a55;
+  /* Light theme needs its own particle palette: on a pale background the field
+     must read as muted emerald points, not as dust. */
+  --particle: #1a7a56;
+  --particle-alt: #0e7a53;
   --particle-blend: normal;
-  --particle-opacity: 0.5;
+  --particle-opacity: 0.72;
+  --particle-size: 3;
   --veil: rgba(245, 249, 246, 0.93);
   --header-bg: rgba(245, 249, 246, 0.85);
   --hero-veil: radial-gradient(80% 60% at 68% 42%, rgba(8, 122, 73, 0.08), transparent 70%);
@@ -176,7 +181,8 @@
   --n-about-card: linear-gradient(145deg, rgba(255, 255, 255, 0.68), rgba(214, 228, 244, 0.5));
   --n-about-border: rgba(30, 64, 110, 0.18);
 
-  --n-menu-bg: rgba(245, 249, 246, 0.97);
+  --n-menu-backdrop: rgba(245, 249, 246, 0.86);
+  --n-menu-blur: blur(24px) saturate(105%);
   --n-menu-fg: #0b1f16;
   --n-menu-muted: #3f5a4c;
 
@@ -1124,9 +1130,11 @@ html.narrative-glitch .narrative-canvas {
   padding: clamp(5rem, 13vw, 10rem) var(--n-pad);
 }
 
+/* One content measure for Research and About so their headings and cards
+   line up on the same left/right edge. */
 .narrative-panel-inner {
   inline-size: 100%;
-  max-inline-size: 78rem;
+  max-inline-size: 60rem;
   margin-inline: auto;
 }
 
@@ -1138,106 +1146,143 @@ html.narrative-glitch .narrative-canvas {
   line-height: 0.95;
 }
 
+/* Research + About share one heading scale and one card rhythm; the Milestones
+   title keeps the display scale of the dark sections. */
+.narrative-research .narrative-panel-title,
+.narrative-about .narrative-panel-title {
+  max-inline-size: 22ch;
+  font-size: clamp(2rem, 3.4vw, 3.25rem);
+  line-height: 1.05;
+}
+
 .narrative-research {
-  border-radius: clamp(1rem, 2.4vw, 2rem) clamp(1rem, 2.4vw, 2rem) 0 0;
+  --n-card-bg: var(--n-research-card);
+  --n-card-border: var(--n-research-border);
+  --n-card-text: var(--n-research-text);
+  --n-card-muted: var(--n-research-muted);
+
+  border-start-start-radius: clamp(1rem, 2.4vw, 2rem);
+  border-start-end-radius: clamp(1rem, 2.4vw, 2rem);
   border: 1px solid var(--n-research-border);
   border-block-end: 0;
   background: var(--n-research-bg);
   color: var(--n-research-text);
   box-shadow: 0 -24px 80px rgba(0, 0, 0, 0.2);
+  padding-block: clamp(4rem, 8vw, 7rem) clamp(2.5rem, 5vw, 3.5rem);
 }
 
-.narrative-lead {
-  margin-block-start: 1.6rem;
-  max-inline-size: 54ch;
-  color: var(--n-research-muted);
-  font-size: clamp(0.9rem, 1.2vw, 1.05rem);
-  line-height: 1.55;
-}
-
-.narrative-research-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 0.72rem;
-  margin-block-start: clamp(1.8rem, 4vw, 3rem);
-}
-
-.narrative-research-row {
-  display: grid;
-  grid-template-columns: minmax(180px, 0.72fr) minmax(0, 1.28fr);
-  align-items: center;
-  gap: clamp(1rem, 3vw, 2.4rem);
-  padding: 1.05rem 1.35rem;
-  border: 1px solid var(--n-research-border);
-  border-radius: 1rem;
-  background: var(--n-research-card);
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 12px 30px rgba(0, 0, 0, 0.13);
-}
-
-.narrative-research-row h3 {
-  margin: 0;
-  color: var(--n-research-text);
-  font-size: clamp(1.05rem, 1.8vw, 1.45rem);
-  font-weight: 500;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-
-.narrative-research-row p {
-  margin: 0;
-  max-inline-size: 58ch;
-  color: var(--n-research-muted);
-  font-size: clamp(0.78rem, 1.15vw, 0.92rem);
-  line-height: 1.45;
+/* Research closes on a deliberate hairline so the panel does not run straight
+   into About; the space on either side of it belongs to the two sections. */
+.narrative-research .narrative-panel-inner::after {
+  content: "";
+  display: block;
+  block-size: 1px;
+  margin-block-start: clamp(2.4rem, 4.5vw, 3.5rem);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--n-research-border) 12%,
+    var(--n-research-border) 88%,
+    transparent
+  );
 }
 
 .narrative-about {
-  border-block-start: 1px solid var(--n-about-border);
+  --n-card-bg: var(--n-about-card);
+  --n-card-border: var(--n-about-border);
+  --n-card-text: var(--n-about-text);
+  --n-card-muted: var(--n-about-muted);
+
+  /* Mirrors the rounded opening of Research at the end of the composition. */
+  border-end-start-radius: clamp(1rem, 2.4vw, 2rem);
+  border-end-end-radius: clamp(1rem, 2.4vw, 2rem);
+  border: 1px solid var(--n-about-border);
   background: var(--n-about-bg);
   color: var(--n-about-text);
-  padding-block-end: clamp(7rem, 14vw, 11rem);
+  padding-block: clamp(4.5rem, 9vw, 7rem) clamp(5rem, 10vw, 8rem);
 }
 
-.narrative-about-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: clamp(2rem, 6vw, 6rem);
-  margin-block-start: clamp(2rem, 5vw, 4rem);
+/* Shared card stack + glass surface. Research and About differ only by tint. */
+.narrative-panel-cards {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.65rem, 1.2vw, 0.9rem);
+  margin-block-start: clamp(1.8rem, 3.4vw, 2.6rem);
+  list-style: none;
 }
 
-.narrative-about-big {
-  color: var(--n-about-text);
-  font-size: clamp(1.5rem, 3.2vw, 2.8rem);
+.narrative-panel-card {
+  padding: clamp(1.15rem, 2.2vw, 1.65rem) clamp(1.25rem, 2.6vw, 1.9rem);
+  border: 1px solid var(--n-card-border);
+  border-radius: 1.15rem;
+  background: var(--n-card-bg);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 16px 44px rgba(0, 0, 0, 0.15);
+}
+
+.narrative-panel-card h3 {
+  margin: 0;
+  color: var(--n-card-text);
+  font-size: clamp(1.05rem, 1.5vw, 1.25rem);
   font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1.12;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
-.narrative-about-col > div + div {
-  margin-block-start: 1.8rem;
+.narrative-panel-card p {
+  max-inline-size: 64ch;
+  margin: 0;
+  color: var(--n-card-muted);
+  font-size: clamp(0.88rem, 1.05vw, 0.96rem);
+  line-height: 1.6;
 }
 
-.narrative-about-card {
-  padding: clamp(1.4rem, 3vw, 2.2rem);
-  border: 1px solid var(--n-about-border);
-  border-radius: 1.25rem;
-  background: var(--n-about-card);
-  backdrop-filter: blur(24px) saturate(145%);
-  -webkit-backdrop-filter: blur(24px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 18px 48px rgba(0, 0, 0, 0.16);
+.narrative-panel-card h3 + p {
+  margin-block-start: 0.45rem;
 }
 
-.narrative-about-card h3 {
-  margin-block-end: 0.5rem;
-  color: var(--n-about-text);
-  font-size: 1.05rem;
-  font-weight: 600;
+/* Research: one column of project cards — name and division on the head row,
+   the approved one-sentence description underneath. */
+.narrative-research-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
-.narrative-about-card p {
-  color: var(--n-about-muted);
+.narrative-research-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.85rem;
+}
+
+/* A middot keeps the division attached to the project name instead of being
+   pushed to the opposite edge of the card. */
+.narrative-research-head .narrative-panel-meta::before {
+  content: "·";
+  margin-inline-end: 0.6rem;
+  opacity: 0.6;
+}
+
+.narrative-panel-card .narrative-panel-meta {
+  color: var(--n-card-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* About: the same card, carrying an introductory paragraph instead of a title. */
+.narrative-panel-card.narrative-about-intro {
+  color: var(--n-card-text);
+  font-size: clamp(1.05rem, 1.7vw, 1.35rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 
 /* Updates ----------------------------------------------------------------- */
@@ -1255,35 +1300,66 @@ html.narrative-glitch .narrative-canvas {
   margin-inline: auto;
 }
 
+/* The heading keeps the section measure; the rows sit in a narrower, centred
+   column so both cells face each other instead of the page edges. */
 .narrative-update-list {
-  list-style: none;
+  max-inline-size: 44rem;
+  margin-inline: auto;
   margin-block-start: clamp(2.5rem, 6vw, 5rem);
+  list-style: none;
   border-block-start: 1px solid var(--n-divider-strong);
 }
 
+/* Milestones: name on the left, achievement or status on the right. Every row
+   shares the same two columns and the same height rhythm. */
 .narrative-update-list li {
   display: grid;
-  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
-  gap: var(--n-pad);
-  padding: 1.4rem 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: clamp(1.25rem, 3vw, 2.5rem);
+  padding: 1.35rem 0;
   border-block-end: 1px solid var(--n-divider-strong);
 }
 
-.narrative-update-list span {
-  color: var(--n-mint);
-  font-size: 0.82rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.narrative-update-list p {
-  max-inline-size: 50ch;
+.narrative-update-name {
+  margin: 0;
   font-size: clamp(1.1rem, 2vw, 1.5rem);
+  font-weight: 500;
   letter-spacing: -0.015em;
-  line-height: 1.35;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-.narrative-update-list .is-next span {
+.narrative-update-detail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.narrative-update-detail svg {
+  inline-size: 0.9rem;
+  block-size: 0.9rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Only the result keeps the accent; the rest of the row stays restrained. */
+.narrative-update-item.is-done .narrative-update-detail {
+  color: var(--n-mint);
+}
+
+.narrative-update-item.is-next .narrative-update-detail {
   color: var(--n-soft);
 }
 
@@ -1475,21 +1551,51 @@ html.narrative-glitch .narrative-canvas {
 .narrative-menu {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Above the dock (65); the header (70) keeps language/theme/close reachable. */
+  z-index: 66;
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding: calc(var(--n-pad) * 2.2) var(--n-pad) var(--n-pad);
-  background: var(--n-menu-bg);
   color: var(--n-menu-fg);
-  opacity: 0;
   visibility: hidden;
-  transition: opacity 0.35s ease, visibility 0.35s ease;
+  pointer-events: none;
+  /* Delay hiding until the closing transition has finished. */
+  transition: visibility 0s linear 0.5s;
 }
 
 .narrative-menu.is-open {
-  opacity: 1;
   visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+.narrative-menu-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--n-menu-backdrop);
+  backdrop-filter: var(--n-menu-blur);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.narrative-menu.is-open .narrative-menu-backdrop {
+  opacity: 1;
+}
+
+.narrative-menu-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.32s ease, transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.narrative-menu.is-open .narrative-menu-body {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.06s;
 }
 
 .narrative-menu-eyebrow {
@@ -1517,7 +1623,43 @@ html.narrative-glitch .narrative-canvas {
   letter-spacing: -0.04em;
   line-height: 1.15;
   text-decoration: none;
-  transition: color 0.25s ease;
+  opacity: 0;
+  transform: translateY(10px);
+  transition:
+    opacity 0.3s ease,
+    transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1),
+    color 0.25s ease;
+}
+
+.narrative-menu.is-open .narrative-menu-list a {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0.1s;
+}
+
+/* Short stagger: the chapters arrive in reading order instead of as a block. */
+.narrative-menu.is-open .narrative-menu-list a:nth-child(2) {
+  transition-delay: 0.135s;
+}
+
+.narrative-menu.is-open .narrative-menu-list a:nth-child(3) {
+  transition-delay: 0.17s;
+}
+
+.narrative-menu.is-open .narrative-menu-list a:nth-child(4) {
+  transition-delay: 0.205s;
+}
+
+.narrative-menu.is-open .narrative-menu-list a:nth-child(5) {
+  transition-delay: 0.24s;
+}
+
+.narrative-menu.is-open .narrative-menu-list a:nth-child(6) {
+  transition-delay: 0.275s;
+}
+
+.narrative-menu.is-open .narrative-menu-list a:nth-child(7) {
+  transition-delay: 0.31s;
 }
 
 .narrative-menu-list a:hover,
@@ -1530,12 +1672,6 @@ html.narrative-glitch .narrative-canvas {
   font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.18em;
-}
-
-.narrative-menu-footer {
-  margin-block-start: 2rem;
-  max-inline-size: 30ch;
-  color: var(--n-menu-muted);
 }
 
 /* Dock -------------------------------------------------------------------- */
@@ -1732,6 +1868,25 @@ html.narrative-glitch .narrative-canvas {
   animation: none;
 }
 
+/* Keep the menu fade but drop the vertical travel. */
+.narrative-root.is-reduced .narrative-menu {
+  transition-delay: 0s;
+}
+
+.narrative-root.is-reduced .narrative-menu-body,
+.narrative-root.is-reduced .narrative-menu-list a {
+  transform: none;
+  transition: opacity 0.2s ease;
+}
+
+.narrative-root.is-reduced .narrative-menu-list a {
+  transition: opacity 0.2s ease, color 0.25s ease;
+}
+
+.narrative-root.is-reduced .narrative-menu.is-open .narrative-menu-list a {
+  transition-delay: 0s;
+}
+
 .narrative-root.is-reduced .narrative-loader-mark {
   opacity: 1;
   filter: drop-shadow(0 0 8px var(--n-mark-glow));
@@ -1746,19 +1901,28 @@ html.narrative-glitch .narrative-canvas {
   letter-spacing: 0;
 }
 
+/* The Persian headline is wider than the English one; once the globe sits
+   beside the copy, scale it so the first line stays clear of the sphere. */
+@media (min-aspect-ratio: 4 / 3) {
+  :lang(fa) .narrative-hero-title {
+    font-size: clamp(3.2rem, 7.6vw, 9rem);
+  }
+}
+
 :lang(fa) .narrative-hero-copy,
 :lang(fa) .narrative-cue,
 :lang(fa) .narrative-caption,
 :lang(fa) .narrative-principle p,
-:lang(fa) .narrative-research-row p,
-:lang(fa) .narrative-about-card p,
-:lang(fa) .narrative-update-list p {
+:lang(fa) .narrative-panel-card p:not(.narrative-panel-meta),
+:lang(fa) .narrative-update-detail {
   line-height: 1.85;
 }
 
 :lang(fa) .narrative-principle h3,
 :lang(fa) .narrative-deck-title,
 :lang(fa) .narrative-caption h3,
+:lang(fa) .narrative-panel-card h3,
+:lang(fa) .narrative-update-name,
 :lang(fa) .narrative-menu-list a {
   letter-spacing: 0;
   line-height: 1.35;
@@ -1771,7 +1935,6 @@ html.narrative-glitch .narrative-canvas {
   line-height: 1.2;
 }
 
-:lang(fa) .narrative-update-list span,
 :lang(fa) .narrative-menu-eyebrow,
 :lang(fa) .narrative-locale,
 :lang(fa) .narrative-loader-label {
@@ -1823,24 +1986,32 @@ html.narrative-glitch .narrative-canvas {
     display: none;
   }
 
-  .narrative-research-row {
-    grid-template-columns: 1fr;
+  .narrative-research-head {
+    gap: 0.25rem 0.75rem;
+  }
+
+  .narrative-research-card {
     gap: 0.35rem;
-    padding: 1rem;
   }
 
-  .narrative-research-row p {
-    font-size: 0.82rem;
+  .narrative-panel-card .narrative-panel-meta {
+    font-size: 0.72rem;
   }
 
-  .narrative-about-grid {
-    grid-template-columns: 1fr;
-    gap: 1.4rem;
+  .narrative-panel-cards {
+    gap: 0.7rem;
   }
 
   .narrative-update-list li {
     grid-template-columns: 1fr;
-    gap: 0.3rem;
+    column-gap: 0;
+    row-gap: 0.25rem;
+    padding: 1.1rem 0;
+  }
+
+  .narrative-update-detail {
+    justify-content: flex-start;
+    text-align: start;
   }
 
   .narrative-chapter {
@@ -1907,3 +2078,155 @@ html.narrative-glitch .narrative-canvas {
     block-size: clamp(5rem, 18vh, 8rem);
   }
 }
+
+/* Cinematic hourglass section transitions ----------------------------------
+   Reusable transition slot between sections. No layout change (height 0).
+   Light + dark via narrative vars; reduced-motion renders static. */
+
+.narrative-transition {
+  /* Fixed overlay: the indicator is anchored to the viewport, not to a
+     zero-height slot in the document, so it stays visible for the whole
+     measured transition gate in BOTH directions. No layout change. */
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.narrative-transition-btn {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%) translateY(0.4rem);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--n-glass-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--n-glass-bg) 70%, transparent);
+  -webkit-backdrop-filter: var(--n-glass-blur);
+  backdrop-filter: var(--n-glass-blur);
+  color: var(--n-muted);
+  font-family: inherit;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 0.3s ease, color 0.3s ease;
+  /* comfortable touch target */
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
+/* Downward: above the dock at the bottom of the viewport. */
+.narrative-transition.is-down .narrative-transition-btn {
+  inset-block-end: calc(var(--n-pad) * 1.5 + 3.4rem);
+}
+
+/* Upward: below the header at the top of the viewport. */
+.narrative-transition.is-up .narrative-transition-btn {
+  inset-block-start: calc(var(--n-pad) * 1.8 + 2.6rem);
+  transform: translateX(-50%) translateY(-0.4rem);
+}
+
+.narrative-transition.is-visible .narrative-transition-btn {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+.narrative-transition-btn:hover,
+.narrative-transition-btn:focus-visible {
+  color: var(--n-fg);
+  border-color: var(--n-mint);
+}
+
+.narrative-transition-btn:focus-visible {
+  outline: 2px solid var(--n-mint);
+  outline-offset: 3px;
+}
+
+/* minimal mouse / scroll icon */
+.narrative-transition-mouse {
+  position: relative;
+  inline-size: 16px;
+  block-size: 22px;
+  border: 1.5px solid currentColor;
+  border-radius: 9px;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.narrative-transition-wheel {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 4px;
+  inline-size: 2px;
+  block-size: 4px;
+  border-radius: 1px;
+  background: var(--n-mint);
+  transform: translateX(-50%);
+  animation: narrative-transition-wheel 1.8s ease-in-out infinite;
+}
+
+.narrative-transition-arrow {
+  display: inline-flex;
+  color: var(--n-mint);
+  animation: narrative-transition-arrow 1.8s ease-in-out infinite;
+}
+
+/* Upward travel: flip the arrow and animate it toward the top. */
+.narrative-transition.is-up .narrative-transition-arrow svg {
+  transform: rotate(180deg);
+}
+
+.narrative-transition.is-up .narrative-transition-arrow {
+  animation-name: narrative-transition-arrow-up;
+}
+
+.narrative-transition-label {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+/* touch adaptation: hide mouse icon, keep arrow + comfortable target */
+
+@media (pointer: coarse) {
+  .narrative-transition-mouse { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narrative-transition-wheel,
+  .narrative-transition-arrow { animation: none; }
+  .narrative-transition-btn { transition: none; }
+}
+
+.narrative-root.is-reduced .narrative-transition-wheel,
+.narrative-root.is-reduced .narrative-transition-arrow { animation: none; }
+
+/* during a transition, prevent accidental interactions / gesture conflicts */
+.narrative-root.is-cinematic-transition { touch-action: none; }
+.narrative-root.is-cinematic-transition .narrative-transition-btn { pointer-events: none; }
+
+@keyframes narrative-transition-wheel {
+  0%, 100% { opacity: 0.4; transform: translateX(-50%) translateY(0); }
+  50% { opacity: 1; transform: translateX(-50%) translateY(4px); }
+}
+
+@keyframes narrative-transition-arrow {
+  0%, 100% { opacity: 0.55; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(4px); }
+}
+
+@keyframes narrative-transition-arrow-up {
+  0%, 100% { opacity: 0.55; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-4px); }
+}
+
+.narrative-transition.is-reduced .narrative-transition-btn { transition: none; }
+.narrative-root.is-reduced .narrative-transition-btn { transition: none; }
+.narrative-root.is-reduced .narrative-transition-btn { animation: none; }

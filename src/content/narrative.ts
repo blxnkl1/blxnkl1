@@ -39,21 +39,36 @@ export interface DeckItem {
   mark?: "F" | "D" | "T" | "grid";
 }
 
-export interface ResearchTopic {
-  title: Localized;
-  body: Localized;
+/**
+ * A project shown in the Research section: name, a single-sentence description,
+ * then the owning division as subtle metadata.
+ */
+export interface ResearchProject {
+  /** Project name — never translated. */
+  name: string;
+  /** One concise sentence; no marketing copy, dates or status claims. */
+  description: Localized;
+  /** Owning division, shown as secondary metadata. */
+  division: Localized;
 }
 
-export interface UpdateItem {
+/**
+ * A Milestones row: project name on the left, its achievement or status on the
+ * right. Completed rows keep a subtle accent on the right-hand text only.
+ */
+export interface MilestoneItem {
   id: string;
-  label: Localized;
-  text: Localized;
-  kind: "milestone" | "next";
+  /** Project name — never translated. */
+  name: string;
+  /** Achievement for a completed project, or its queued status. */
+  detail: Localized;
+  state: "done" | "next";
 }
 
 export interface NarrativeContent {
   chapters: NarrativeChapter[];
   intro: {
+    /** Text before the bracket word; a "\n" starts a new headline line. */
     titleBefore: Localized;
     titleWord: Localized;
     titleAfter: Localized;
@@ -73,8 +88,7 @@ export interface NarrativeContent {
   };
   research: {
     title: Localized;
-    lead: Localized;
-    topics: ResearchTopic[];
+    items: ResearchProject[];
   };
   about: {
     title: Localized;
@@ -86,7 +100,7 @@ export interface NarrativeContent {
   };
   updates: {
     title: Localized;
-    items: UpdateItem[];
+    items: MilestoneItem[];
   };
   finale: {
     title: Localized;
@@ -110,6 +124,8 @@ export interface NarrativeContent {
     themeDark: Localized;
     language: Localized;
     sceneNotice: Localized;
+    transitionNext: Localized;
+    transitionPrev: Localized;
   };
 }
 
@@ -135,7 +151,7 @@ const chapters: NarrativeChapter[] = [
   { id: "projects", name: { en: "Featured Projects", fa: "پروژه‌های شاخص" } },
   { id: "research", name: { en: "Research", fa: "پژوهش" } },
   { id: "about", name: { en: "About", fa: "درباره" } },
-  { id: "updates", name: { en: "Updates", fa: "به‌روزرسانی‌ها" } },
+  { id: "updates", name: { en: "Milestones", fa: "دستاوردها" } },
   { id: "finale", name: { en: "Start from blank", fa: "شروع از خالی" } },
 ];
 
@@ -168,7 +184,7 @@ const divisionItems: DeckItem[] = [
     tag: { en: "Game development", fa: "توسعهٔ بازی" },
     description: {
       en: "Original games, interactive worlds and experimental gameplay concepts.",
-      fa: "بازی‌های اصیل، دنیاهای تعاملی و مفاهیم گیم‌پلی آزمایشی.",
+      fa: "بازی‌های نوآورانه، دنیاهای تعاملی و مفاهیم گیم‌پلی آزمایشی.",
     },
     color: DIVISION_ACCENTS.games,
     pattern: 2,
@@ -237,16 +253,77 @@ const projectItems: DeckItem[] = [
   },
 ];
 
+/**
+ * Research projects, in the owner-supplied order. Official project names and
+ * division assignments are fixed; descriptions are the approved one-liners and
+ * only the copy below them is localised.
+ */
+const researchProjects: ResearchProject[] = [
+  {
+    name: "MCCI",
+    description: {
+      en: "An AI model research project exploring the development of intelligent models and AI capabilities.",
+      fa: "پروژه‌ای پژوهشی در حوزهٔ مدل‌های هوش مصنوعی که توسعهٔ مدل‌های هوشمند و توانمندی‌های هوش مصنوعی را بررسی می‌کند.",
+    },
+    division: { en: "blxnkl1 labs", fa: "آزمایشگاه‌های blxnkl1" },
+  },
+  {
+    name: "Tachyon",
+    description: {
+      en: "A research initiative focused on a lightweight, high-performance browser engine with a strong emphasis on memory efficiency, startup speed, and security.",
+      fa: "طرحی پژوهشی در زمینهٔ یک موتور مرورگر سبک و پربازده، با تمرکز جدی بر بهره‌وری حافظه، سرعت راه‌اندازی و امنیت.",
+    },
+    division: { en: "blxnkl1 labs", fa: "آزمایشگاه‌های blxnkl1" },
+  },
+  {
+    name: "Fukan",
+    description: {
+      en: "A local-first project intelligence platform that brings project context, knowledge, and workflows together.",
+      fa: "پلتفرمی برای هوشمندی پروژه با رویکرد محلی‌محور که زمینه، دانش و گردش‌کارهای پروژه را کنار هم جمع می‌کند.",
+    },
+    division: { en: "blxnkl1 apps", fa: "اپلیکیشن‌های blxnkl1" },
+  },
+  {
+    name: "A Law of Surprise",
+    description: {
+      en: "A solo, story-driven 2D open-world RPG combining exploration, real-time combat, and challenging Soulslike gameplay.",
+      fa: "یک نقش‌آفرینی دوبعدی با دنیای باز و روایت داستانی، ساخته‌شده به‌صورت انفرادی، که کاوش، نبرد بی‌درنگ و چالش‌های سبک سولزلایک را در هم می‌آمیزد.",
+    },
+    division: { en: "blxnkl1 games", fa: "بازی‌های blxnkl1" },
+  },
+];
+
+const milestoneItems: MilestoneItem[] = [
+  {
+    id: "infinite-toolbox-milestone",
+    name: "Infinite Toolbox",
+    detail: { en: "Passes 1000 downloads", fa: "از مرز ۱۰۰۰ دانلود گذشت" },
+    state: "done",
+  },
+  {
+    id: "fukan-next",
+    name: "Fukan",
+    detail: { en: "Coming soon", fa: "به‌زودی" },
+    state: "next",
+  },
+  {
+    id: "damyar-next",
+    name: "Damyar",
+    detail: { en: "Coming soon", fa: "به‌زودی" },
+    state: "next",
+  },
+];
+
 export const narrativeContent: Record<Locale, NarrativeContent> = {
   en: {
     chapters,
     intro: {
-      titleBefore: { en: "Start from", fa: "شروع از" },
+      titleBefore: { en: "Start from", fa: "شروع همه‌چیز\nاز" },
       titleWord: { en: "blank", fa: "خالی" },
       titleAfter: { en: "", fa: "" },
       description: {
         en: "blxnkl1, Blank the First, is an independent technology group building original apps, research, games and security technology.",
-        fa: "blxnkl1، بلنکِ نخست، گروه فناوری مستقلی است که اپلیکیشن، پژوهش، بازی و فناوری امنیتی اصیل می‌سازد.",
+        fa: "blxnkl1، بلنک، گروه فناوری مستقلی است که اپلیکیشن، پژوهش، بازی و فناوری امنیتی اصیل می‌سازد.",
       },
       scrollHint: { en: "Scroll to begin", fa: "برای شروع پایین بروید" },
     },
@@ -256,28 +333,28 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
           title: { en: "Create", fa: "خلق" },
           body: {
             en: "Turn ideas into meaningful products and experiences.",
-            fa: "ایده‌ها را به محصول و تجربه‌ای معنادار تبدیل کن.",
+            fa: "ایده‌ها را به محصول و تجربه‌ای معنادار تبدیل می‌کنیم.",
           },
         },
         {
           title: { en: "Explore", fa: "کاوش" },
           body: {
             en: "Research new technologies and challenge conventional approaches.",
-            fa: "فناوری‌های تازه را پژوهش کن و رویکردهای متعارف را به چالش بکش.",
+            fa: "فناوری‌های تازه را پژوهش می‌کنیم و رویکردهای متعارف را به چالش می‌کشیم.",
           },
         },
         {
           title: { en: "Experiment", fa: "آزمایش" },
           body: {
             en: "Test unconventional ideas and explore what is possible.",
-            fa: "ایده‌های نامتعارف را بیازما و مرزهای ممکن را کشف کن.",
+            fa: "ایده‌های نامتعارف را آزمایش می‌کنیم و مرزهای ممکن را کشف می‌کنیم.",
           },
         },
         {
           title: { en: "Evolve", fa: "تحول" },
           body: {
             en: "Continuously improve, learn, and move beyond existing limitations.",
-            fa: "پیوسته بهتر شو، بیاموز و از محدودیت‌های موجود فراتر برو.",
+            fa: "پیوسته بهتر می‌شویم، می‌آموزیم و از محدودیت‌های موجود فراتر می‌رویم.",
           },
         },
       ],
@@ -298,47 +375,7 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
     },
     research: {
       title: { en: "Research and exploration", fa: "پژوهش و کاوش" },
-      lead: {
-        en: "The technologies and ideas we are testing right now. Copy here is placeholder and meant to be replaced with real research notes.",
-        fa: "فناوری‌ها و ایده‌هایی که همین حالا در حال آزمون آن‌هاییم. این متن جای‌نگهدار است و با یادداشت‌های واقعی پژوهش جایگزین می‌شود.",
-      },
-      topics: [
-        {
-          title: { en: "Artificial intelligence", fa: "هوش مصنوعی" },
-          body: {
-            en: "Experimental systems and research-driven prototypes from blxnkl1 labs.",
-            fa: "سیستم‌های آزمایشی و نمونه‌های پژوهش‌محور از blxnkl1 labs.",
-          },
-        },
-        {
-          title: { en: "Advanced computing", fa: "محاسبات پیشرفته" },
-          body: {
-            en: "New ways of processing information. Tachyonity lives here.",
-            fa: "روش‌های تازه برای پردازش اطلاعات. Tachyonity اینجاست.",
-          },
-        },
-        {
-          title: { en: "Innovative architectures", fa: "معماری‌های نوآورانه" },
-          body: {
-            en: "Rethinking how software is structured before it is built.",
-            fa: "بازاندیشی در ساختار نرم‌افزار پیش از ساختن آن.",
-          },
-        },
-        {
-          title: { en: "Interactive worlds", fa: "دنیاهای تعاملی" },
-          body: {
-            en: "Game and simulation experiments from blxnkl1 games.",
-            fa: "آزمایش‌های بازی و شبیه‌سازی از blxnkl1 games.",
-          },
-        },
-        {
-          title: { en: "Security and privacy", fa: "امنیت و حریم خصوصی" },
-          body: {
-            en: "Technologies that protect digital environments, from blxnkl1 sec.",
-            fa: "فناوری‌هایی که از محیط‌های دیجیتال محافظت می‌کنند، از blxnkl1 sec.",
-          },
-        },
-      ],
+      items: researchProjects,
     },
     about: {
       title: { en: "About blxnkl1", fa: "دربارهٔ blxnkl1" },
@@ -358,30 +395,8 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
       },
     },
     updates: {
-      title: { en: "Updates", fa: "به‌روزرسانی‌ها" },
-      items: [
-        {
-          id: "infinite-toolbox-milestone",
-          kind: "milestone",
-          label: { en: "Milestone", fa: "نقطهٔ عطف" },
-          text: {
-            en: "Infinite Toolbox passes 1,000 downloads.",
-            fa: "Infinite Toolbox از مرز ۱٬۰۰۰ دانلود گذشت.",
-          },
-        },
-        {
-          id: "fukan-next",
-          kind: "next",
-          label: { en: "Coming next", fa: "در راه" },
-          text: { en: "Fukan - coming soon", fa: "Fukan - به‌زودی" },
-        },
-        {
-          id: "damyar-next",
-          kind: "next",
-          label: { en: "Coming next", fa: "در راه" },
-          text: { en: "Damyar - coming soon", fa: "Damyar - به‌زودی" },
-        },
-      ],
+      title: { en: "Milestones", fa: "دستاوردها" },
+      items: milestoneItems,
     },
     finale: {
       title: { en: "Start from blank. Build what comes next.", fa: "از خالی شروع کن. آنچه بعد می‌آید را بساز." },
@@ -411,17 +426,19 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "The 3D scene could not start. The content below still works.",
         fa: "صحنهٔ سه‌بعدی آغاز نشد. محتوای پایین همچنان در دسترس است.",
       },
+      transitionNext: { en: "Continue to next section", fa: "ادامه به بخش بعدی" },
+      transitionPrev: { en: "Return to previous section", fa: "بازگشت به بخش قبلی" },
     },
   },
   fa: {
     chapters,
     intro: {
-      titleBefore: { en: "Start from", fa: "شروع از" },
+      titleBefore: { en: "Start from", fa: "شروع همه‌چیز\nاز" },
       titleWord: { en: "blank", fa: "خالی" },
       titleAfter: { en: "", fa: "" },
       description: {
         en: "blxnkl1, Blank the First, is an independent technology group building original apps, research, games and security technology.",
-        fa: "blxnkl1، بلنکِ نخست، گروه فناوری مستقلی است که اپلیکیشن، پژوهش، بازی و فناوری امنیتی اصیل می‌سازد.",
+        fa: "blxnkl1، بلنک، گروه فناوری مستقلی است که اپلیکیشن، پژوهش، بازی و فناوری امنیتی اصیل می‌سازد.",
       },
       scrollHint: { en: "Scroll to begin", fa: "برای شروع پایین بروید" },
     },
@@ -431,28 +448,28 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
           title: { en: "Create", fa: "خلق" },
           body: {
             en: "Turn ideas into meaningful products and experiences.",
-            fa: "ایده‌ها را به محصول و تجربه‌ای معنادار تبدیل کن.",
+            fa: "ایده‌ها را به محصول و تجربه‌ای معنادار تبدیل می‌کنیم.",
           },
         },
         {
           title: { en: "Explore", fa: "کاوش" },
           body: {
             en: "Research new technologies and challenge conventional approaches.",
-            fa: "فناوری‌های تازه را پژوهش کن و رویکردهای متعارف را به چالش بکش.",
+            fa: "فناوری‌های تازه را پژوهش می‌کنیم و رویکردهای متعارف را به چالش می‌کشیم.",
           },
         },
         {
           title: { en: "Experiment", fa: "آزمایش" },
           body: {
             en: "Test unconventional ideas and explore what is possible.",
-            fa: "ایده‌های نامتعارف را بیازما و مرزهای ممکن را کشف کن.",
+            fa: "ایده‌های نامتعارف را آزمایش می‌کنیم و مرزهای ممکن را کشف می‌کنیم.",
           },
         },
         {
           title: { en: "Evolve", fa: "تحول" },
           body: {
             en: "Continuously improve, learn, and move beyond existing limitations.",
-            fa: "پیوسته بهتر شو، بیاموز و از محدودیت‌های موجود فراتر برو.",
+            fa: "پیوسته بهتر می‌شویم، می‌آموزیم و از محدودیت‌های موجود فراتر می‌رویم.",
           },
         },
       ],
@@ -473,47 +490,7 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
     },
     research: {
       title: { en: "Research and exploration", fa: "پژوهش و کاوش" },
-      lead: {
-        en: "The technologies and ideas we are testing right now. Copy here is placeholder and meant to be replaced with real research notes.",
-        fa: "فناوری‌ها و ایده‌هایی که همین حالا در حال آزمون آن‌هاییم. این متن جای‌نگهدار است و با یادداشت‌های واقعی پژوهش جایگزین می‌شود.",
-      },
-      topics: [
-        {
-          title: { en: "Artificial intelligence", fa: "هوش مصنوعی" },
-          body: {
-            en: "Experimental systems and research-driven prototypes from blxnkl1 labs.",
-            fa: "سیستم‌های آزمایشی و نمونه‌های پژوهش‌محور از blxnkl1 labs.",
-          },
-        },
-        {
-          title: { en: "Advanced computing", fa: "محاسبات پیشرفته" },
-          body: {
-            en: "New ways of processing information. Tachyonity lives here.",
-            fa: "روش‌های تازه برای پردازش اطلاعات. Tachyonity اینجاست.",
-          },
-        },
-        {
-          title: { en: "Innovative architectures", fa: "معماری‌های نوآورانه" },
-          body: {
-            en: "Rethinking how software is structured before it is built.",
-            fa: "بازاندیشی در ساختار نرم‌افزار پیش از ساختن آن.",
-          },
-        },
-        {
-          title: { en: "Interactive worlds", fa: "دنیاهای تعاملی" },
-          body: {
-            en: "Game and simulation experiments from blxnkl1 games.",
-            fa: "آزمایش‌های بازی و شبیه‌سازی از blxnkl1 games.",
-          },
-        },
-        {
-          title: { en: "Security and privacy", fa: "امنیت و حریم خصوصی" },
-          body: {
-            en: "Technologies that protect digital environments, from blxnkl1 sec.",
-            fa: "فناوری‌هایی که از محیط‌های دیجیتال محافظت می‌کنند، از blxnkl1 sec.",
-          },
-        },
-      ],
+      items: researchProjects,
     },
     about: {
       title: { en: "About blxnkl1", fa: "دربارهٔ blxnkl1" },
@@ -533,30 +510,8 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
       },
     },
     updates: {
-      title: { en: "Updates", fa: "به‌روزرسانی‌ها" },
-      items: [
-        {
-          id: "infinite-toolbox-milestone",
-          kind: "milestone",
-          label: { en: "Milestone", fa: "نقطهٔ عطف" },
-          text: {
-            en: "Infinite Toolbox passes 1,000 downloads.",
-            fa: "Infinite Toolbox از مرز ۱٬۰۰۰ دانلود گذشت.",
-          },
-        },
-        {
-          id: "fukan-next",
-          kind: "next",
-          label: { en: "Coming next", fa: "در راه" },
-          text: { en: "Fukan - coming soon", fa: "Fukan - به‌زودی" },
-        },
-        {
-          id: "damyar-next",
-          kind: "next",
-          label: { en: "Coming next", fa: "در راه" },
-          text: { en: "Damyar - coming soon", fa: "Damyar - به‌زودی" },
-        },
-      ],
+      title: { en: "Milestones", fa: "دستاوردها" },
+      items: milestoneItems,
     },
     finale: {
       title: { en: "Start from blank. Build what comes next.", fa: "از خالی شروع کن. آنچه بعد می‌آید را بساز." },
@@ -586,6 +541,8 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "The 3D scene could not start. The content below still works.",
         fa: "صحنهٔ سه‌بعدی آغاز نشد. محتوای پایین همچنان در دسترس است.",
       },
+      transitionNext: { en: "Continue to next section", fa: "ادامه به بخش بعدی" },
+      transitionPrev: { en: "Return to previous section", fa: "بازگشت به بخش قبلی" },
     },
   },
 };

@@ -32,24 +32,26 @@ export default function NarrativeMenu({ open, locale, content, onSelect }: Narra
       aria-hidden={!open}
       inert={open ? undefined : true}
     >
-      <p className="narrative-menu-eyebrow">{ui.chaptersLabel[locale]}</p>
-      <div className="narrative-menu-list">
-        {entries.map((chapter, index) => (
-          <a
-            key={chapter.id}
-            ref={index === 0 ? firstLinkRef : undefined}
-            href={`#${chapter.id}`}
-            onClick={(event) => {
-              event.preventDefault();
-              onSelect(chapter.id);
-            }}
-          >
-            <span className="narrative-menu-index">{String(index + 1).padStart(2, "0")}</span>
-            {chapter.name[locale]}
-          </a>
-        ))}
+      <div className="narrative-menu-backdrop" aria-hidden="true" />
+      <div className="narrative-menu-body">
+        <p className="narrative-menu-eyebrow">{ui.chaptersLabel[locale]}</p>
+        <div className="narrative-menu-list">
+          {entries.map((chapter, index) => (
+            <a
+              key={chapter.id}
+              ref={index === 0 ? firstLinkRef : undefined}
+              href={`#${chapter.id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                onSelect(chapter.id);
+              }}
+            >
+              <span className="narrative-menu-index">{String(index + 1).padStart(2, "0")}</span>
+              {chapter.name[locale]}
+            </a>
+          ))}
+        </div>
       </div>
-      <p className="narrative-menu-footer">{content.menu.footer[locale]}</p>
     </nav>
   );
 }

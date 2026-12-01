@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Green Organism</title>
+<style>
+:root{color-scheme:dark}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#020403}
+body{background:radial-gradient(ellipse at center,rgba(7,42,21,.28),transparent 48%),#020403}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at center,transparent 38%,rgba(0,0,0,.55) 100%)}
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<div id="vignette"></div>
+
+
+<script id="vs" type="x-shader/x-vertex">
+precision highp float;
+attribute vec3 aDir;
+attribute float aRand;
+
+uniform mat3 uRot;
+uniform vec2 uScale;
+uniform vec2 uOffset;
+uniform float uPx;
+uniform float uTime;
+uniform vec4 uTrail[48];   // x, y (view space), age (s), strength
+
+varying vec3 vCol;
+varying float vAlpha;
+
+// ---- Simplex noise 3D (Ashima / Ian McEwan) ----
+vec3 mod289(vec3 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec4 mod289(vec4 x){ return x - floor(x * (1.0/289.0)) * 289.0; }
+vec4 permute(vec4 x){ return mod289(((x*34.0)+1.0)*x); }
+vec4 taylorInvSqrt(vec4 r){ return 1.79284291400159 - 0.85373472095314 * r; }
+float snoise(vec3 v){
+  const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+  const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i  = floor(v + dot(v, C.yyy));
+  vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g = step(x0.yzx, x0.xyz);
+  vec3 l = 1.0 - g;
+  vec3 i1 = min(g.xyz, l.zxy);
+  vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx;
+  vec3 x2 = x0 - i2 + C.yyy;
+  vec3 x3 = x0 - D.yyy;
+  i = mod289(i);
+  vec4 p = permute(permute(permute(
+            i.z + vec4(0.0, i1.z, i2.z, 1.0))
+          + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+          + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  float n_ = 0.142857142857;
+  vec3 ns = n_ * D.wyz - D.xzx;
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z);
+  vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x = x_ * ns.x + ns.yyyy;
+  vec4 y = y_ * ns.x + ns.yyyy;
+  vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy);
+  vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0)*2.0 + 1.0;
+  vec4 s1 = floor(b1)*2.0 + 1.0;
+  vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+  vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x);
+  vec3 p1 = vec3(a0.zw, h.y);
+  vec3 p2 = vec3(a1.xy, h.z);
+  vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+  m = m * m;
+  return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+}
+
+float hash(float n){ return fract(sin(n) * 43758.5453123); }
+
+// Living surface: folds drift, breathe and ripple over time
+float radiusAt(vec3 d){
+  float t = uTime;
+  float lobe = snoise(d * 0.95 + vec3(3.1, t * 0.06, 1.0));
+  vec3 w = vec3(
+    snoise(d * 1.15 + vec3(1.7, 0.0, t * 0.08)),
+    snoise(d * 1.15 + vec3(5.3, t * 0.08, 0.0)),
+    snoise(d * 1.15 + vec3(0.0, 8.9, t * 0.08))) * 0.55;
+  vec3 q = d * 1.55 + w;
+  float n = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    n += a * (1.0 - abs(snoise(q + vec3(0.0, t * 0.07 * float(i + 1), 0.0))));
+    q = q * 2.03 + 0.7;
+    a *= 0.5;
+  }
+  float r = 0.50 + 0.62 * n + 0.34 * lobe;
+  r *= 1.0 + 0.035 * sin(t * 0.9 + lobe * 4.0);                       // breathing
+  r += 0.04 * n * sin(dot(d, vec3(0.6, 0.5, 0.6)) * 7.0 - t * 1.6);  // travelling ripples
+  return r;
+}
+vec3 surf(vec3 d){ return d * radiusAt(d) * 0.6; }
+
+void main(){
+  vec3 d0 = normalize(aDir);
+
+  // particles slowly crawl across the surface
+  vec3 c = vec3(
+    snoise(d0 * 2.4 + vec3(0.0, 0.0, uTime * 0.25)),
+    snoise(d0 * 2.4 + vec3(7.0, 3.0, uTime * 0.25)),
+    snoise(d0 * 2.4 + vec3(2.0, 9.0, uTime * 0.25)));
+  vec3 d = normalize(d0 + c * 0.10);
+
+  // thin, see-through regions drift too
+  float h = snoise(d * 1.9 + vec3(9.0, 0.0, uTime * 0.05));
+  float flap = smoothstep(0.15, 0.85, d.x * 0.9 + d.y * 0.55 - d.z * 0.2);
+  float micro = snoise(d * 22.0 + vec3(2.0, uTime * 0.025, 4.0));
+  float cluster = smoothstep(-0.48, 0.42, micro);
+  float filament = abs(snoise(d * 34.0 + vec3(0.0, 5.0, uTime * 0.04)));
+  float dens = (0.84 - 0.42 * smoothstep(0.05, 0.65, h) - 0.28 * flap) * (0.48 + 0.52 * cluster);
+  dens += 0.13 * (1.0 - smoothstep(0.025, 0.12, filament));
+  if (aRand > dens) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vCol = vec3(0.0); return; }
+
+  float r = radiusAt(d);
+  vec3 P = d * r * 0.6;
+
+  vec3 t1 = normalize(cross(d, abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 t2 = cross(d, t1);
+  float e = 0.018;
+  vec3 Pa = surf(normalize(d + t1 * e));
+  vec3 Pb = surf(normalize(d + t2 * e));
+  vec3 n = normalize(cross(Pa - P, Pb - P));
+  if (dot(n, d) < 0.0) n = -n;
+
+  P += n * 0.008 * sin(uTime * 3.0 + aRand * 60.0);   // shimmer
+
+  vec3 pr0 = uRot * P;
+  vec3 nr  = normalize(uRot * n);
+
+  // ---- Interaction: the surface breaks apart where touched, then re-knits ----
+  vec3 push = vec3(0.0);
+  float wt = 0.0;
+  float R2 = 0.020 * 0.020;  // narrower cut radius (about 43% of previous)
+  float hold = 0.035 + aRand * 0.045;
+  for (int i = 0; i < 48; i++) {
+    vec4 tr = uTrail[i];
+    if (tr.w <= 0.0) continue;
+    vec2 v = pr0.xy - tr.xy;
+    float d2 = dot(v, v);
+    if (d2 > R2 * 4.2) continue;
+    float env = smoothstep(0.0, 0.025, tr.z) * (1.0 - smoothstep(hold, hold + 0.82, tr.z));
+    float w = exp(-d2 / R2) * env * tr.w;
+    vec2 dirv = v / (sqrt(d2) + 0.02);
+    vec2 swirl = vec2(-dirv.y, dirv.x);
+    push.xy += (dirv * 0.19 + swirl * 0.035) * w;
+    wt += w;
+  }
+  wt = min(wt, 0.78);
+  vec3 rnd = vec3(hash(aRand * 13.1 + 1.0), hash(aRand * 71.7 + 2.0), hash(aRand * 37.3 + 3.0)) * 2.0 - 1.0;
+  vec3 disp = push * (0.5 + aRand)
+            + rnd * wt * 0.026 * (0.4 + aRand)
+            + nr * wt * 0.010 * (aRand - 0.20);
+  vec3 pr = pr0 + disp;
+
+  // ---- Lighting (view space, key light upper-left) ----
+  vec3 L = normalize(vec3(-0.45, 0.55, 0.75));
+  float diff = max(dot(nr, L), 0.0);
+  float rim  = pow(1.0 - max(nr.z, 0.0), 2.0);
+  float cav  = smoothstep(0.55, 1.25, r);
+  vec2 sp = pr0.xy - vec2(-0.12, 0.05);
+  float spot = exp(-dot(sp, sp) * 1.6);
+
+  float lit = (0.08 + 1.05 * pow(diff, 1.35)) * (0.35 + 0.65 * cav) * (0.35 + 0.9 * spot);
+  lit += rim * 0.10;
+  lit *= 0.80 + 0.40 * aRand;
+  // slow bioluminescent pulse travelling through the body + per-dot twinkle
+  lit *= 0.86 + 0.22 * sin(dot(d, vec3(0.3, 0.8, 0.5)) * 5.0 - uTime * 1.2);
+  lit *= 0.92 + 0.12 * sin(uTime * 2.0 + aRand * 80.0);
+  float cellGlow = smoothstep(0.55, 0.95, snoise(d * 18.0 + vec3(4.0, 0.0, uTime * 0.06)));
+  float filamentGlow = 1.0 - smoothstep(0.02, 0.16, abs(snoise(d * 38.0 + vec3(0.0, uTime * 0.04, 7.0))));
+  lit += cellGlow * 0.24 + filamentGlow * 0.18;
+
+  vec3 shadow = vec3(0.00, 0.22, 0.13);
+  vec3 mid    = vec3(0.05, 0.70, 0.28);
+  vec3 hi     = vec3(0.42, 1.00, 0.58);
+  vec3 col = mix(shadow, mid, smoothstep(0.0, 0.55, lit));
+  col = mix(col, hi, smoothstep(0.5, 1.1, lit));
+  col *= 0.35 + 0.95 * smoothstep(0.0, 0.5, lit + 0.12);
+
+  float back = smoothstep(-0.25, 0.1, nr.z);
+  col *= mix(0.45, 1.0, back);
+
+  // excited particles flare bright
+  col = mix(col, vec3(0.55, 1.0, 0.65), clamp(wt, 0.0, 1.0) * 0.65);
+  vCol = col;
+  vAlpha = 0.36 + 0.54 * aRand + cellGlow * 0.10;
+
+  float persp = 1.0 - pr.z * 0.12;
+  gl_Position = vec4(pr.x * uScale.x + uOffset.x, pr.y * uScale.y + uOffset.y, -pr.z * 0.5, persp);
+  gl_PointSize = max(1.0, uPx * (0.38 + 1.08 * aRand) * (1.0 + 0.18 * clamp(wt, 0.0, 1.0)) / persp);
+}
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision mediump float;
+varying vec3 vCol;
+varying float vAlpha;
+void main(){
+  if(vCol.g<=0.0) discard;
+  float r=length(gl_PointCoord-vec2(0.5));
+  float alpha=1.0-smoothstep(0.24,0.50,r);
+  if(alpha<0.015) discard;
+  gl_FragColor=vec4(vCol,alpha*vAlpha);
+}
+</script>
+
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: false });
+  if (!gl) { document.body.insertAdjacentHTML('beforeend', '<p style="color:#7dffa6;font:16px system-ui;padding:24px">WebGL is not supported on this device.</p>'); return; }
+
+  const isTouch = matchMedia('(pointer: coarse)').matches;
+  const COUNT = isTouch ? 115000 : 220000;
+  const TRAIL = 48, LIFE = 1.25;
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, document.getElementById('vs').textContent));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  let seed = 1337;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2831853 * rnd());
+  const data = new Float32Array(COUNT * 4);
+  for (let i = 0; i < COUNT; i++) {
+    const x = gauss(), y = gauss(), z = gauss();
+    const l = Math.hypot(x, y, z) || 1;
+    data[i * 4] = x / l; data[i * 4 + 1] = y / l; data[i * 4 + 2] = z / l; data[i * 4 + 3] = rnd();
+  }
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  const aDir = gl.getAttribLocation(prog, 'aDir');
+  const aRand = gl.getAttribLocation(prog, 'aRand');
+  gl.enableVertexAttribArray(aDir);  gl.vertexAttribPointer(aDir, 3, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(aRand); gl.vertexAttribPointer(aRand, 1, gl.FLOAT, false, 16, 12);
+
+  const uRot = gl.getUniformLocation(prog, 'uRot');
+  const uScale = gl.getUniformLocation(prog, 'uScale');
+  const uOffset = gl.getUniformLocation(prog, 'uOffset');
+  const uPx = gl.getUniformLocation(prog, 'uPx');
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uTrail = gl.getUniformLocation(prog, 'uTrail[0]');
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  gl.clearColor(0, 0, 0, 0);
+
+  let W = 0, H = 0, sx = 1, sy = 1;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(innerWidth * dpr); H = Math.floor(innerHeight * dpr);
+    canvas.width = W; canvas.height = H;
+    gl.viewport(0, 0, W, H);
+    const m = Math.min(W, H), s = innerWidth < 700 ? 0.72 : 0.78;
+    sx = s * m / W; sy = s * m / H;
+    gl.uniform2f(uScale, sx, sy);
+    gl.uniform2f(uOffset, 0.0, 0.0);
+    gl.uniform1f(uPx, Math.max(1.6, m / 700 * 2.9));
+  }
+  addEventListener('resize', resize); resize();
+
+  // ---- Trail of "touches": each one breaks the surface, then fades so it re-knits ----
+  const trail = new Float32Array(TRAIL * 4);     // x, y, birth, strength
+  const out = new Float32Array(TRAIL * 4);
+  let head = 0, now = 0;
+  function addTouch(x, y, strength) {
+    trail[head * 4] = x; trail[head * 4 + 1] = y; trail[head * 4 + 2] = now; trail[head * 4 + 3] = strength;
+    head = (head + 1) % TRAIL;
+  }
+
+  let last = null;               // last probe position (view space)
+  function probe(x, y, s) {
+    if (last) {
+      const dx = x - last.x, dy = y - last.y, dist = Math.hypot(dx, dy);
+      const step = 0.026, n = Math.min(Math.floor(dist / step), 24);
+      for (let i = 1; i <= n; i++) addTouch(last.x + dx * i / (n + 1), last.y + dy * i / (n + 1), s);
+      if (dist < 0.015) return;  // hovering still: let it recover
+    }
+    addTouch(x, y, s);
+    last = { x, y };
+  }
+  const objectOffset = () => 0.0;
+  const toView = (cx, cy) => [(((cx / innerWidth) * 2 - 1) - objectOffset()) / sx, (-((cy / innerHeight) * 2 - 1)) / sy];
+  const overObject = (x,y) => Math.abs(x)<0.95 && Math.abs(y)<1.05;
+
+  // Local surface disturbance only. The organism no longer follows or tilts with the pointer.
+  addEventListener('pointermove', (e) => {
+    const [vx,vy]=toView(e.clientX,e.clientY);
+    if(!overObject(vx,vy)){last=null;return;}
+    probe(vx,vy,e.pointerType==='mouse' && e.buttons===0 ? 0.62 : 0.78);
+  },{passive:true});
+  addEventListener('pointerdown',(e)=>{
+    const [vx,vy]=toView(e.clientX,e.clientY);
+    if(!overObject(vx,vy)){last=null;return;}
+    last=null;probe(vx,vy,0.92);
+  },{passive:true});
+  addEventListener('pointerleave',()=>{last=null;});
+  addEventListener('pointerup',()=>{last=null;});
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function rotation(yaw, pitch, roll) {
+    const cy = Math.cos(yaw), sy_ = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+    const Ry = [cy, 0, -sy_, 0, 1, 0, sy_, 0, cy];
+    const Rx = [1, 0, 0, 0, cp, sp, 0, -sp, cp];
+    const Rz = [cr, sr, 0, -sr, cr, 0, 0, 0, 1];
+    const mul = (a, b) => {
+      const o = new Array(9);
+      for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++)
+        o[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2];
+      return o;
+    };
+    return new Float32Array(mul(Rz, mul(Rx, Ry)));
+  }
+
+  const t0 = performance.now();
+  function frame(ts) {
+    now = (ts - t0) / 1000;
+    // Almost fixed orientation with a barely perceptible living drift.
+    const idle = reduce ? 0 : now * 0.012;
+    const yaw = -0.55 + idle;
+    const pitch = 0.12 + (reduce ? 0 : Math.sin(now * 0.22) * 0.008);
+    const roll = -0.08;
+
+    for (let i = 0; i < TRAIL; i++) {
+      const age = now - trail[i * 4 + 2];
+      const alive = trail[i * 4 + 3] > 0 && age < LIFE;
+      out[i * 4] = trail[i * 4]; out[i * 4 + 1] = trail[i * 4 + 1];
+      out[i * 4 + 2] = age; out[i * 4 + 3] = alive ? trail[i * 4 + 3] : 0;
+    }
+
+    gl.uniformMatrix3fv(uRot, false, rotation(yaw, pitch, roll));
+    gl.uniform1f(uTime, now);
+    gl.uniform4fv(uTrail, out);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.drawArrays(gl.POINTS, 0, COUNT);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

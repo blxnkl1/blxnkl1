@@ -85,7 +85,7 @@ export function baseMetadata(locale: Locale): Metadata {
     category: "technology",
     keywords:
       locale === "fa"
-        ? ["blxnkl1", "بلنک نخست", "گروه فناوری مستقل", "نرم‌افزار", "پژوهش", "بازی", "امنیت"]
+        ? ["blxnkl1", "بلنک", "گروه فناوری مستقل", "نرم‌افزار", "پژوهش", "بازی", "امنیت"]
         : ["blxnkl1", "Blank the First", "independent technology group", "software", "research", "games", "security"],
     alternates: {
       canonical: url,

@@ -132,10 +132,13 @@ function readThemeTokens(theme: ResolvedTheme) {
     return { a: "#55e6b7", b: "#a9ffe0", opacity: 0.9, size: 2.4 };
   }
   const styles = getComputedStyle(document.documentElement);
-  const a = styles.getPropertyValue("--particle").trim() || (theme === "light" ? "#1d5a43" : "#55e6b7");
-  const b = styles.getPropertyValue("--particle-alt").trim() || (theme === "light" ? "#236b4d" : "#a9ffe0");
+  const a = styles.getPropertyValue("--particle").trim() || (theme === "light" ? "#1a7a56" : "#55e6b7");
+  const b = styles.getPropertyValue("--particle-alt").trim() || (theme === "light" ? "#0e7a53" : "#a9ffe0");
   const opacity = Number.parseFloat(styles.getPropertyValue("--particle-opacity")) || 0.9;
-  return { a, b, opacity, size: theme === "light" ? 2.1 : 2.4 };
+  // Point size is a theme token too, so light/dark visibility is tuned in CSS
+  // alongside the colours instead of in a second place here.
+  const size = Number.parseFloat(styles.getPropertyValue("--particle-size")) || 2.4;
+  return { a, b, opacity, size };
 }
 
 function ParticleScene({

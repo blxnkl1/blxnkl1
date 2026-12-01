@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 import type { DeckItem, NarrativeContent } from "@/content/narrative";
 import { DIVISION_ACCENTS_LIGHT } from "@/content/narrative";
 import type { Locale } from "@/i18n/config";
@@ -124,7 +124,12 @@ export default function NarrativeSections({
       <section id="intro" className="narrative-section narrative-intro" data-chapter="introduction">
         <div className="narrative-hero">
           <h1 className="narrative-hero-title" data-reveal style={{ ["--i" as string]: 0 }}>
-            {intro.titleBefore[locale]}{" "}
+            {intro.titleBefore[locale].split("\n").map((line, index, lines) => (
+              <Fragment key={`${line}-${index}`}>
+                {line}
+                {index < lines.length - 1 ? <br /> : " "}
+              </Fragment>
+            ))}
             <span className="narrative-bracket-word" style={bracketStyle}>
               <span aria-hidden="true">[</span>
               {intro.titleWord[locale]}
@@ -161,7 +166,6 @@ export default function NarrativeSections({
           </div>
         </div>
       </section>
-
       <section id="divisions" className="narrative-section narrative-pin" style={{ height: "520svh" }}>
         <DeckStage
           id="divisions"
@@ -176,7 +180,6 @@ export default function NarrativeSections({
           captionLabel={`${content.chapters[2].name[locale]}`}
         />
       </section>
-
       <section id="projects" className="narrative-section narrative-pin" style={{ height: "520svh" }}>
         <DeckStage
           id="projects"
@@ -191,36 +194,35 @@ export default function NarrativeSections({
           captionLabel={`${content.chapters[3].name[locale]}`}
         />
       </section>
-
       <section id="research" className="narrative-panel narrative-research">
         <div className="narrative-panel-inner">
           <h2 className="narrative-panel-title">{research.title[locale]}</h2>
-          <p className="narrative-lead">{research.lead[locale]}</p>
-          <div className="narrative-research-rows">
-            {research.topics.map((topic) => (
-              <div key={topic.title.en} className="narrative-research-row">
-                <h3>{topic.title[locale]}</h3>
-                <p>{topic.body[locale]}</p>
-              </div>
+          <ul className="narrative-panel-cards">
+            {research.items.map((project) => (
+              <li key={project.name} className="narrative-panel-card narrative-research-card">
+                <div className="narrative-research-head">
+                  <h3>{project.name}</h3>
+                  <span className="narrative-panel-meta">{project.division[locale]}</span>
+                </div>
+                <p>{project.description[locale]}</p>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
       <section id="about" className="narrative-panel narrative-about">
         <div className="narrative-panel-inner">
           <h2 className="narrative-panel-title">{about.title[locale]}</h2>
-          <div className="narrative-about-grid">
-            <p className="narrative-about-big">{about.statement[locale]}</p>
-            <div className="narrative-about-col">
-              <div className="narrative-about-card">
-                <h3>{about.missionTitle[locale]}</h3>
-                <p>{about.mission[locale]}</p>
-              </div>
-              <div className="narrative-about-card">
-                <h3>{about.directionTitle[locale]}</h3>
-                <p>{about.direction[locale]}</p>
-              </div>
+          <div className="narrative-panel-cards">
+            <p className="narrative-panel-card narrative-about-intro">{about.statement[locale]}</p>
+            <div className="narrative-panel-card">
+              <h3>{about.missionTitle[locale]}</h3>
+              <p>{about.mission[locale]}</p>
+            </div>
+            <div className="narrative-panel-card">
+              <h3>{about.directionTitle[locale]}</h3>
+              <p>{about.direction[locale]}</p>
             </div>
           </div>
         </div>
@@ -231,9 +233,16 @@ export default function NarrativeSections({
           <h2 className="narrative-panel-title">{updates.title[locale]}</h2>
           <ul className="narrative-update-list">
             {updates.items.map((entry) => (
-              <li key={entry.id} className={entry.kind === "next" ? "is-next" : undefined}>
-                <span>{entry.label[locale]}</span>
-                <p>{entry.text[locale]}</p>
+              <li key={entry.id} className={`narrative-update-item is-${entry.state}`}>
+                <h3 className="narrative-update-name">{entry.name}</h3>
+                <p className="narrative-update-detail">
+                  {entry.state === "done" && (
+                    <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+                      <path d="M1.6 6.4 4.4 9.2 10.4 3.2" />
+                    </svg>
+                  )}
+                  {entry.detail[locale]}
+                </p>
               </li>
             ))}
           </ul>

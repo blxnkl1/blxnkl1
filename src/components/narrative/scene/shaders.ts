@@ -46,108 +46,72 @@ float snoise(vec3 v){
 `;
 
 /**
- * Hero sphere vertex shader.
+ * Cinematic hourglass transition (additive; reuses the same particle buffer).
+ * `uTransition` is the SINGLE authoritative scroll progress (0..1); hourglass
+ * formation + directional `flow` are derived from it (+ `uDirection`);
+ * `uAspect` adapts to portrait; `uQuality` simplifies on weak hardware.
  *
- * Displacement is intentionally tiny: the silhouette must stay spherical from
- * every angle. The noise only roughens the surface so facets catch light.
+ * Shape (refinement of the previous sharp two-cone form): NO sharp triangular
+ * silhouette, NO pointed tips; smooth curved bodies (smoothstep widening); a
+ * short smooth rounded tube-like throat (constant radius + short length) not a
+ * pinched vertex; gradual upper-body -> central-channel -> lower-body blend;
+ * soft rounded rims; continuous particle distribution. flow is SIGNED:
+ * +down / -up through the same smooth channel (bidirectional). Constants mirror
+ * src/components/narrative/transition/hourglass.ts.
  */
-export const SPHERE_VERTEX = /* glsl */ `
-uniform float uTime;
-uniform float uAmp;
-uniform float uFreq;
-uniform float uSpeed;
-uniform float uIntro;
-uniform float uPixelRatio;
+export const GALAXY_HOURGLASS = /* glsl */ `
+const float HG_HALF_HEIGHT = 2.40;
+const float HG_RIM = 1.55;
+const float HG_WAIST = 0.34;      // smooth cylindrical throat, not a point
+const float HG_THROAT = 0.20;     // short constant-radius channel (normalised)
+const float HG_RIM_EDGE = 0.90;   // body fully widened by here (room to round)
+const float HG_END_ROUND = 0.12;  // soft rounding at top/bottom rims
+const float HG_DEPTH = 0.22;
+const float HG_FLOW = 0.5;        // baseline recycle rate (matches HOURGLASS.flowRate)
 
-varying vec3 vView;
-varying float vDisp;
-varying float vDepth;
+float hgHash(float x){ return fract(sin(x) * 43758.5453); }
 
-${SIMPLEX_NOISE}
+float hgSmooth(float e0, float e1, float x){
+  float t = clamp((x - e0) / max(e1 - e0, 1e-5), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
 
-void main(){
-  vec3 dir = normalize(position);
+// smooth body radius for normalised height a=|y|/halfHeight in [0,1]; not a cone
+float hgRadius(float a){
+  float t = hgSmooth(HG_THROAT, HG_RIM_EDGE, a);
+  float body = HG_WAIST + (HG_RIM - HG_WAIST) * t;
+  float endRound = 1.0 - HG_END_ROUND * hgSmooth(HG_RIM_EDGE, 1.0, a);
+  return body * endRound;
+}
 
-  float n1 = snoise(dir * uFreq + vec3(0.0, 0.0, uTime * uSpeed));
-  float n2 = snoise(dir * (uFreq * 2.35) - vec3(uTime * uSpeed * 0.7)) * 0.25;
-  float n3 = snoise(dir * (uFreq * 4.8) + vec3(uTime * uSpeed * 0.22, 1.7, -0.8)) * 0.12;
+vec3 hourglassTarget(float ph, float flow, float aspect, float scale, float scaleY){
+  float rnd1 = hgHash(ph * 12.9898 + 78.233);
+  float rnd2 = hgHash(ph * 78.233 + 3.14159 + 11.135);
+  float rnd3 = hgHash(ph * 39.425 + 1.713 + 2.0);
+  float rnd4 = hgHash(ph * 11.834 + 9.271 + 4.0);
 
-  // Controlled displacement: ~0.02 world units at rest. Never enough to break
-  // the spherical read, only enough to give the surface life.
-  float d = n1 * uAmp + n2 * uAmp * 0.6 + n3 * uAmp * 0.3;
-  vDisp = d;
+  float span = HG_HALF_HEIGHT * 2.0;
+  // SIGNED flow: +down / -up through the same smooth cylindrical waist
+  float v = fract(rnd1 + flow * HG_FLOW + rnd4 * 0.04);
+  float yUnit = 0.5 - v;
+  // VERTICAL extent uses independent scaleY; horizontal width uses scale.
+  // Increasing height never widens the central waist; NOT a uniform scale.
+  float y = yUnit * span * scaleY;
 
-  vec3 pos = position * (1.0 + d) * uIntro;
-  vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-  vView = mv.xyz;
-  vDepth = -mv.z;
-  gl_Position = projectionMatrix * mv;
+  float a = abs(yUnit) * 2.0;
+  float width = hgRadius(a) * scale;
+
+  float angle = rnd3 * 6.28318;
+  float radius = sqrt(rnd2) * width;
+  float x = cos(angle) * radius;
+  float z = sin(angle) * radius * HG_DEPTH + (hgHash(ph * 5.123 + 9.0) - 0.5) * 0.06 * scale;
+
+  // portrait narrowing + horizontal fit (horizontal only)
+  float portrait = step(aspect, 1.0);
+  x *= mix(1.0, 0.62 + aspect * 0.3, portrait);
+  return vec3(x, y, z);
 }
 `;
-
-export const SPHERE_FRAGMENT = /* glsl */ `
-uniform vec3 uColA;
-uniform vec3 uColB;
-uniform vec3 uMint;
-uniform vec3 uSoft;
-uniform float uOpacity;
-uniform float uLight;
-
-varying vec3 vView;
-varying float vDisp;
-
-void main(){
-  vec3 fn = normalize(cross(dFdx(vView), dFdy(vView)));
-  vec3 V = normalize(-vView);
-  float fres = pow(1.0 - abs(dot(fn, V)), 2.2);
-  float lit = dot(fn, normalize(vec3(0.4, 0.8, 0.6))) * 0.5 + 0.5;
-  float rim = smoothstep(0.72, 1.0, fres);
-
-  vec3 col = mix(uColA, uColB, lit * lit);
-  col += uMint * fres * (0.55 + 0.35 * uLight);
-  col += uSoft * smoothstep(0.7, 1.0, lit) * 0.32;
-  col += uMint * rim * 0.22;
-  col += vec3(0.02, 0.09, 0.05) * clamp(vDisp * 22.0, -0.4, 0.4);
-
-  gl_FragColor = vec4(col, uOpacity);
-}
-`;
-
-export const SPHERE_WIRE_FRAGMENT = /* glsl */ `
-uniform vec3 uMint;
-uniform float uOpacity;
-uniform float uLight;
-
-varying vec3 vView;
-varying float vDisp;
-
-void main(){
-  float a = 0.10 + 0.34 * smoothstep(-0.02, 0.03, vDisp);
-  gl_FragColor = vec4(mix(uMint, uMint * 0.55, uLight), a * uOpacity);
-}
-`;
-
-export const SPHERE_NODE_FRAGMENT = /* glsl */ `
-uniform vec3 uSoft;
-uniform float uOpacity;
-uniform float uLight;
-
-varying float vDisp;
-
-void main(){
-  float d = length(gl_PointCoord - 0.5);
-  float a = 1.0 - smoothstep(0.06, 0.5, d);
-  float pulse = 0.55 + 0.45 * sin(vDisp * 42.0);
-  gl_FragColor = vec4(mix(uSoft, uSoft * 0.6, uLight), a * (0.22 + 0.68 * pulse) * uOpacity);
-}
-`;
-
-/** Same vertex shader as the solid sphere, plus a screen-space point size. */
-export const SPHERE_NODE_VERTEX = SPHERE_VERTEX.replace(
-  "gl_Position = projectionMatrix * mv;",
-  `gl_PointSize = (1.15 + 0.85 * abs(vDisp)) * uPixelRatio * (18.0 / max(vDepth, 2.0));
-  gl_Position = projectionMatrix * mv;`,
-);
 
 export const GALAXY_VERTEX = /* glsl */ `
 attribute float aSize;
@@ -157,18 +121,60 @@ uniform float uTime;
 uniform float uPixelRatio;
 uniform float uDrift;
 
+// cinematic hourglass transition — SINGLE authoritative progress value.
+// uTransition = normalized scroll progress p in [0,1] (0 start .. 1 destination);
+// everything else is derived from it. p = 0 outside active transitions.
+uniform float uTransition;      // 0..1 scroll progress (authoritative)
+uniform float uDirection;       // +1 down / -1 up through the waist
+uniform float uReducedMotion;   // 1 = no hourglass morph (reduced motion)
+uniform float uAspect;          // viewport width/height
+uniform float uHourglassScale;  // horizontal scale
+uniform float uHourglassScaleY; // vertical scale (independent; taller)
+uniform float uQuality;         // 0..1 shader simplification
+uniform float uDriftScale;      // secondary-drift multiplier
+uniform float uSecondary;       // secondary effects on/off
+
 varying float vTwinkle;
+
+${GALAXY_HOURGLASS}
+
+// phase distribution keyed on actual scroll progress p (not elapsed time)
+const float P_CONVERGE_END = 0.3;
+const float P_FLOW_END = 0.7;
+const float HG_FLOW_TOTAL = 1.0;   // scroll-keyed recycles through the waist
+
+float hgSmoothP(float e0, float e1, float x){
+  float t = clamp((x - e0) / max(e1 - e0, 1e-5), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
 
 void main(){
   vec3 p = position;
   float phase = aPhase * 6.28318;
-  p.x += sin(uTime * 0.10 + phase) * uDrift;
-  p.y += cos(uTime * 0.08 + phase * 1.7) * uDrift;
-  p.z += sin(uTime * 0.06 + phase * 2.3) * uDrift * 0.5;
+
+  float tP = clamp(uTransition, 0.0, 1.0);
+  // hourglass formation: converge 0->0.3, hold 0.3..0.7, disperse 0.7->1.0
+  float hg = hgSmoothP(0.0, P_CONVERGE_END, tP) * (1.0 - hgSmoothP(P_FLOW_END, 1.0, tP));
+  float hourglass = uReducedMotion > 0.5 ? 0.0 : hg;
+  // directional flow through the smooth tube; signed by navigation direction
+  float flow = uReducedMotion > 0.5 ? 0.0 : uDirection * tP * HG_FLOW_TOTAL;
+
+  // organic drift is suppressed as the hourglass forms + on weak hardware
+  float drift = uDrift * (1.0 - hourglass) * mix(1.0, uQuality, hourglass) * uDriftScale;
+  p.x += sin(uTime * 0.10 + phase) * drift;
+  p.y += cos(uTime * 0.08 + phase * 1.7) * drift;
+  p.z += sin(uTime * 0.06 + phase * 2.3) * drift * 0.5;
+
+  if (hourglass > 0.0001) {
+    vec3 hgv = hourglassTarget(phase, flow, uAspect, uHourglassScale, uHourglassScaleY);
+    p = mix(p, hgv, hourglass);
+  }
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vTwinkle = 0.5 + 0.5 * sin(uTime * (0.35 + aSize * 0.45) + phase);
-  gl_PointSize = aSize * uPixelRatio * (30.0 / max(-mv.z, 2.0));
+  vTwinkle = mix(0.5, 0.5 + 0.5 * sin(uTime * (0.35 + aSize * 0.45) + phase), uSecondary);
+  // keep size stable inside the formation
+  float sizeBoost = mix(1.0, 1.12, hourglass);
+  gl_PointSize = aSize * uPixelRatio * sizeBoost * (30.0 / max(-mv.z, 2.0));
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -183,6 +189,7 @@ varying float vTwinkle;
 
 void main(){
   float d = length(gl_PointCoord - 0.5);
+  if (d >= 0.48) discard; // skip blending on empty fragments
   float a = 1.0 - smoothstep(0.04, 0.48, d);
   float sparkle = mix(0.68, 1.0, step(0.94, vTwinkle));
   vec3 colour = mix(uColorA, uColorB, step(0.985, vTwinkle));

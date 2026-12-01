@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { NarrativeProgressRef } from "../scroll";
+import type { CinematicTransitionState } from "../transition/types";
+import { FrameRateSampler } from "../transition/quality";
 import { GALAXY_FRAGMENT, GALAXY_VERTEX } from "./shaders";
 
 interface GalaxyProps {
@@ -13,6 +15,8 @@ interface GalaxyProps {
   theme: "dark" | "light";
   reducedMotion: boolean;
   count: number;
+  /** Cinematic hourglass transition state (kept separate from content). */
+  transitionRef?: React.MutableRefObject<CinematicTransitionState>;
 }
 
 function buildGalaxy(count: number) {
@@ -49,8 +53,23 @@ function buildGalaxy(count: number) {
   return { positions, sizes, phases };
 }
 
-export default function Galaxy({ progressRef, theme, reducedMotion, count }: GalaxyProps) {
+function clamp01(v: number): number {
+  return Math.min(1, Math.max(0, v));
+}
+
+function smoothstep01(e0: number, e1: number, x: number): number {
+  const t = clamp01((x - e0) / Math.max(1e-5, e1 - e0));
+  return t * t * (3 - 2 * t);
+}
+
+/** Hourglass formation from authoritative scroll `p` (matches GLSL). */
+function hourglassFromProgress(p: number): number {
+  return clamp01(smoothstep01(0, 0.3, p) * (1 - smoothstep01(0.7, 1, p)));
+}
+
+export default function Galaxy({ progressRef, theme, reducedMotion, count, transitionRef }: GalaxyProps) {
   const pointsRef = useRef<THREE.Points>(null);
+  const fpsRef = useRef(new FrameRateSampler(0.1));
 
   const { positions, sizes, phases } = useMemo(() => buildGalaxy(count), [count]);
 
@@ -60,8 +79,9 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count }: Gal
     geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, -4), 40);
+    geo.setDrawRange(0, count);
     return geo;
-  }, [positions, sizes, phases]);
+  }, [positions, sizes, phases, count]);
 
   const material = useMemo(
     () =>
@@ -74,6 +94,16 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count }: Gal
           uColorB: { value: new THREE.Color("#A2FFD0") },
           uOpacity: { value: 0.55 },
           uLight: { value: 0 },
+          // cinematic hourglass transition (single authoritative progress)
+          uTransition: { value: 0 },
+          uDirection: { value: 1 },
+          uReducedMotion: { value: 0 },
+          uAspect: { value: 1.6 },
+          uHourglassScale: { value: 1 },
+          uHourglassScaleY: { value: 1 },
+          uQuality: { value: 1 },
+          uDriftScale: { value: 1 },
+          uSecondary: { value: 1 },
         },
         vertexShader: GALAXY_VERTEX,
         fragmentShader: GALAXY_FRAGMENT,
@@ -110,17 +140,46 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count }: Gal
     };
   }, [geometry, material]);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const points = pointsRef.current;
     if (!points) return;
     const progress = progressRef.current;
+    fpsRef.current.sample(delta * 1000);
+    if (transitionRef) transitionRef.current.fps = fpsRef.current.fps;
     const time = state.clock.elapsedTime * (reducedMotion ? 0.15 : 1);
-    material.uniforms.uTime.value = time;
-    material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
-    material.uniforms.uDrift.value = reducedMotion ? 0 : 0.06;
+    const uniforms = material.uniforms;
+    uniforms.uTime.value = time;
+    uniforms.uPixelRatio.value = state.gl.getPixelRatio();
+    uniforms.uDrift.value = reducedMotion ? 0 : 0.06;
 
-    points.rotation.y = time * 0.02;
-    points.position.y = (progress.scrollY / Math.max(1, progress.viewportHeight)) * 0.35;
+    // Cinematic hourglass transition (animation state separate from content).
+    // SINGLE authoritative source: normalized scroll progress `tr.progress`.
+    const tr = transitionRef?.current;
+    const active = Boolean(tr && tr.active);
+    const reducedTransition = active && Boolean(tr?.reducedMotion);
+    const transitionProgress = active ? clamp01(tr?.progress ?? 0) : 0;
+    // local hourglass (for resting suppression); shader derives its own
+    const hourglass = active && !reducedTransition ? hourglassFromProgress(transitionProgress) : 0;
+    uniforms.uTransition.value = transitionProgress;
+    uniforms.uDirection.value = tr?.direction ?? 1;
+    uniforms.uReducedMotion.value = reducedTransition ? 1 : 0;
+    uniforms.uAspect.value = tr ? tr.aspect : 1.6;
+    uniforms.uHourglassScale.value = tr ? tr.hourglassScale : 1;
+    uniforms.uHourglassScaleY.value = tr ? tr.hourglassScaleY : 1;
+    uniforms.uQuality.value = tr ? tr.shaderQuality : 1;
+    uniforms.uDriftScale.value = tr ? tr.driftScale : 1;
+    uniforms.uSecondary.value = tr && tr.active ? (tr.secondaryEffects ? 1 : 0) : 1;
+
+    // Adaptive particle fraction: draw fewer on low quality; restore full count.
+    const fraction = tr && tr.active ? Math.max(0.2, Math.min(1, tr.particleFraction)) : 1;
+    const drawCount = Math.max(1, Math.floor(count * fraction));
+    if (geometry.drawRange.count !== drawCount) geometry.setDrawRange(0, drawCount);
+
+    // Suppress ordinary parallax/rotation while the hourglass is forming so the
+    // silhouette stays recognisable; restored when not transitioning.
+    const resting = 1 - hourglass;
+    points.rotation.y = time * 0.02 * resting;
+    points.position.y = (progress.scrollY / Math.max(1, progress.viewportHeight)) * 0.35 * resting;
   });
 
   return <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />;
