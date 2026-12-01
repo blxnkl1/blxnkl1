@@ -6,21 +6,29 @@ import type { CinematicBoundary, CinematicTransitionState, TransitionDirection }
 import { createCinematicTransitionState } from "./types";
 import { CinematicTransitionController } from "./transitionController";
 import { resolveTransitionQuality, qualityProfile } from "./quality";
-import { viewportAspect } from "./hourglass";
+import { viewportAspect } from "./flowStream";
 import { isCinematicBoundary } from "./transitions";
 import { clamp } from "../math";
 import { isDownwardKey, isDownwardSwipe, isDownwardWheel, isEditableTarget, isUpwardKey, isUpwardSwipe, isUpwardWheel } from "./gesture";
 import {
   ARRIVE_EPS,
+  PROGRESS_EPS,
   destinationFor,
-  isBoundarySide,
-  resolveArmed,
-  type ArmedBoundary,
+  isDestinationReachable,
+  measureBoundary,
+  resolveGate,
+  type BoundaryGate,
   type MeasuredBoundary,
 } from "./boundary";
 
 /** Beyond controller watchdog (wall clock). */
 const WATCHDOG_MARGIN_MS = 3000;
+/**
+ * How long the lifecycle waits for the scene to acknowledge the published
+ * final frame before falling back. This is a safety net only — it is never
+ * treated as proof that a frame was rendered.
+ */
+const RENDER_ACK_TIMEOUT_MS = 1500;
 const SCROLL_KEYS = new Set([
   "ArrowDown",
   "PageDown",
@@ -50,9 +58,6 @@ export interface CinematicSectionTransitionsApi {
   transitionRef: MutableRefObject<CinematicTransitionState>;
   activeBoundaryId: string | null;
   transitioning: boolean;
-  indicatorBoundaryId: string | null;
-  /** Which side armed the current boundary (+1 down / -1 up). */
-  indicatorDirection: TransitionDirection | null;
   /** Explicit direction of the active transition. */
   activeDirection: TransitionDirection | null;
   trigger: (id: string, direction?: TransitionDirection) => void;
@@ -84,19 +89,17 @@ function resetTransitionState(state: CinematicTransitionState): void {
   state.secondaryEffects = true;
   state.shaderQuality = 1;
   state.driftScale = 1;
-  state.hourglassScale = 1;
-  state.hourglassScaleY = 1;
+  state.streamScale = 1;
+  state.streamScaleY = 1;
   state.boundaryId = null;
+  state.finalRenderToken = 0;
+  state.renderedToken = 0;
+  state.renderedProgress = 0;
 }
 
 function scrollMax(): number {
   if (typeof document === "undefined") return 0;
   return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-}
-
-function parsePx(value: string | null | undefined): number {
-  const n = parseFloat(value ?? "");
-  return Number.isFinite(n) ? n : 0;
 }
 
 function clampScroll(v: number, max: number): number {
@@ -113,14 +116,6 @@ function readScrollY(): number {
   if (typeof window === "undefined") return 0;
   const y = window.scrollY;
   return Number.isFinite(y) ? y : 0;
-}
-
-/** Scroll stop where a section's top edge reaches the viewport top (sticky-aware). */
-function sectionTopStop(el: HTMLElement, scrollY: number, maxScroll: number, scrollPaddingTop: number): number {
-  const rect = el.getBoundingClientRect();
-  const topDoc = rect.top + scrollY;
-  const scrollMarginTop = parsePx(getComputedStyle(el).scrollMarginTop);
-  return clampScroll(topDoc - scrollMarginTop - scrollPaddingTop, maxScroll);
 }
 
 /** Active chapter id using the SAME midpoint rule as NarrativeExperience. */
@@ -143,7 +138,7 @@ function isTargetChapterActive(target: string, scrollY: number): boolean {
 }
 
 /**
- * Reusable scroll + scene wiring for cinematic hourglass transitions.
+ * Reusable scroll + scene wiring for cinematic particle data-flow transitions.
  *
  * ARCHITECTURE — ONE coordinated transition controller + ONE scroll driver:
  *
@@ -158,7 +153,8 @@ function isTargetChapterActive(target: string, scrollY: number): boolean {
  *   - normal browser scrolling is kept outside active transitions;
  *   - no independent particle-transition timer; no second animation loop;
  *   - particles can neither finish before nor stall after the viewport;
- *   - indicator + controller share `resolveArmed` on measured geometry;
+ *   - trigger + controller share `resolveGate` + `destinationFor` on the
+ *     measured handoff/entry geometry;
  *   - completion is deterministic (`tryFinalize`): viewport at `destY` within
  *     tolerance AND target chapter active AND particle dispersion final AND
  *     scroll input restored AND idle; plus a reliable watchdog + safe fallback;
@@ -175,6 +171,9 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   const controllerRef = useRef<CinematicTransitionController | null>(null);
   const rafRef = useRef(0);
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ackWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Monotonic final-frame token (survives individual transitions). */
+  const finalTokenRef = useRef(0);
   const generationRef = useRef(0);
   const lockedRef = useRef(false);
   const savedScrollBehaviorRef = useRef("");
@@ -186,9 +185,6 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   const directionRef = useRef<TransitionDirection>(1);
   const resizeRafRef = useRef(0);
 
-  // indicator (ref = synchronous truth for click handling; state = render)
-  const indicatorRef = useRef<ArmedBoundary | null>(null);
-
   // reduced motion (app prop + live system listener combined)
   const systemReduced = useSyncExternalStore(subscribeReducedMotion, reducedMotionSnapshot, reducedMotionServerSnapshot);
   const reduced = reducedMotion || systemReduced;
@@ -199,8 +195,6 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   const onTransitioningChangeRef = useRef(onTransitioningChange);
 
   const [activeBoundaryId, setActiveBoundaryId] = useState<string | null>(null);
-  const [indicatorBoundaryId, setIndicatorBoundaryId] = useState<string | null>(null);
-  const [indicatorDirectionState, setIndicatorDirectionState] = useState<TransitionDirection | null>(null);
   const [activeDirection, setActiveDirection] = useState<TransitionDirection | null>(null);
   const [transitioning, setTransitioning] = useState(false);
 
@@ -241,6 +235,11 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     watchdogRef.current = null;
   }, []);
 
+  const clearAckWatchdog = useCallback(() => {
+    if (ackWatchdogRef.current) clearTimeout(ackWatchdogRef.current);
+    ackWatchdogRef.current = null;
+  }, []);
+
   /** Defer + wrap consumer callback so it can't break restoration / re-enter. */
   const notify = useCallback((value: boolean) => {
     const cb = onTransitioningChangeRef.current;
@@ -255,40 +254,25 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   }, []);
 
   /**
-   * Recompute measured boundaries from the live DOM. Document coordinates are
-   * scroll-invariant; run on mount / resize / layout change, and re-measure
-   * fresh at trigger + completion. Never `offsetTop`.
+   * Recompute measured boundaries from the live DOM. Every anchor is measured
+   * fresh (section + pinned stage geometry) so a boundary is never navigated
+   * with stale coordinates; a measurement that fails is simply absent from the
+   * gate, which degrades to ordinary scrolling.
    */
   const measure = useCallback(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
-    const scrollY = readScrollY();
     const viewport = Math.max(1, window.innerHeight);
-    const maxScroll = scrollMax();
-    const root = document.documentElement;
-    const scrollPaddingTop = parsePx(getComputedStyle(root).scrollPaddingTop);
-    const upLead = Math.max(160, Math.min(420, viewport * 0.4));
+    const env = { scrollY: readScrollY(), viewportHeight: viewport, maxScroll: scrollMax() };
     const measured: MeasuredBoundary[] = [];
 
     for (const boundary of sourcesRef.current) {
       // Only enabled boundaries (single source of truth) are ever measured.
       if (!isCinematicBoundary(boundary.id)) continue;
-      try {
-        const from = document.getElementById(boundary.from);
-        const to = document.getElementById(boundary.to);
-        if (!from || !to) continue;
-        const fromRect = from.getBoundingClientRect();
-        const fromTop = fromRect.top + scrollY;
-        const fromEnd = clampScroll(fromTop + fromRect.height - viewport, maxScroll);
-        const toStart = sectionTopStop(to, scrollY, maxScroll, scrollPaddingTop);
-        // An inverted gate means not vertically adjacent; skip nonsensical range.
-        if (fromEnd > toStart) continue;
-        measured.push({ ...boundary, fromTop, fromEnd, toStart, upLead });
-      } catch {
-        /* a broken boundary is skipped; scroll restoration still proceeds */
-      }
+      const result = measureBoundary(boundary, env);
+      if (result) measured.push(result);
     }
 
-    measured.sort((a, b) => a.fromEnd - b.fromEnd);
+    measured.sort((a, b) => a.handoff - b.handoff);
     boundariesRef.current = measured;
   }, []);
 
@@ -300,23 +284,6 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     },
     [measure],
   );
-
-  /** Indicator visibility + direction, derived purely from current scroll position. */
-  const syncIndicator = useCallback(() => {
-    if (typeof window === "undefined") return;
-    if (activeRef.current || disabledRef.current) {
-      indicatorRef.current = null;
-      setIndicatorBoundaryId((cur) => (cur === null ? cur : null));
-      setIndicatorDirectionState((cur) => (cur === null ? cur : null));
-      return;
-    }
-    const armed = resolveArmed(boundariesRef.current, readScrollY());
-    indicatorRef.current = armed;
-    const nextId = armed?.id ?? null;
-    const nextDirection = armed?.direction ?? null;
-    setIndicatorBoundaryId((cur) => (cur === nextId ? cur : nextId));
-    setIndicatorDirectionState((cur) => (cur === nextDirection ? cur : nextDirection));
-  }, []);
 
   /** Exact final scroll to destination (under scroll-lock); verify + correct. */
   const snapToDestination = useCallback((target: number) => {
@@ -339,11 +306,15 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   /** Single shared, idempotent release. `complete` scrolls to the adjacent section. */
   const release = useCallback(
     (complete: boolean) => {
+      // Idempotent: a completion / cancellation / failure path may be reached
+      // more than once; only the first invocation performs restoration.
+      if (!activeRef.current && !controllerRef.current && !lockedRef.current) return;
       const boundary = activeBoundaryRef.current;
       const direction = directionRef.current;
       generationRef.current += 1; // invalidate any in-flight frames
       cancelFrame();
       clearWatchdog();
+      clearAckWatchdog();
       scrollPlanRef.current = null;
       activeRef.current = false;
       controllerRef.current = null;
@@ -351,11 +322,12 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
       try {
         if (complete && boundary && typeof window !== "undefined") {
-          // The transition is NOT complete until the viewport reaches its
-          // destination. Re-measure fresh (layout may have shifted) + exact
-          // scroll while still locked.
+          // Completion is confirmed against the destination BEFORE release; a
+          // final correction is only applied when the viewport is genuinely
+          // off (layout shift / clamped write), never as a blanket snap.
           const fresh = refreshBoundary(boundary.id) ?? boundary;
-          snapToDestination(destinationForBoundary(fresh, direction));
+          const dest = destinationForBoundary(fresh, direction);
+          if (Math.abs(readScrollY() - dest) > ARRIVE_EPS) snapToDestination(dest);
         }
       } catch {
         /* scroll restoration must not throw */
@@ -370,25 +342,64 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       setTransitioning(false);
       try {
         measure();
-        syncIndicator();
       } catch {
-        /* indicator sync can't block cleanup */
+        /* measurement can't block cleanup */
       }
       notify(false); // consumer callback LAST + deferred + wrapped
     },
-    [cancelFrame, clearWatchdog, destinationForBoundary, measure, notify, refreshBoundary, snapToDestination, syncIndicator, unlockScroll],
+    [cancelFrame, clearAckWatchdog, clearWatchdog, destinationForBoundary, measure, notify, refreshBoundary, snapToDestination, unlockScroll],
   );
 
   const endTransition = useCallback(() => release(true), [release]);
 
   /**
-   * Reliable finalization. Complete ONLY when ALL hold:
+   * Explicit SAFE FALLBACK: place the viewport at the measured destination,
+   * drop the (possibly unavailable) render acknowledgement, clear the particle
+   * state and restore scrolling. Used by watchdogs, hidden-tab recovery,
+   * unmount and any runtime failure — never as proof that a frame rendered.
+   */
+  const finishFallback = useCallback(() => {
+    const controller = controllerRef.current;
+    if (!activeRef.current || !controller) {
+      release(true);
+      return;
+    }
+    try {
+      const plan = scrollPlanRef.current;
+      if (plan) snapToDestination(plan.destY);
+      controller.finish(transitionRef.current); // → onComplete → release(true)
+    } catch {
+      release(true); // never strand the viewport / scroll lock
+    }
+  }, [release, snapToDestination]);
+
+  /** Arm the render-ack safety net (never treated as successful rendering). */
+  const armAckWatchdog = useCallback(() => {
+    clearAckWatchdog();
+    ackWatchdogRef.current = setTimeout(() => {
+      ackWatchdogRef.current = null;
+      const controller = controllerRef.current;
+      if (!activeRef.current || !controller) return;
+      finishFallback();
+    }, RENDER_ACK_TIMEOUT_MS);
+  }, [clearAckWatchdog, finishFallback]);
+
+  /**
+   * Deterministic finalization, run from the single scroll-driver rAF.
+   *
+   * Publish phase — complete ONLY when ALL hold against the ACTUAL viewport:
    *   1. viewport at `destY` within tolerance;
-   *   2. target chapter active;
-   *   3. particle dispersion final (`p` == 1);
-   *   4. scroll input restored + idle (release, after this returns true).
-   * `force` = safe fallback (watchdog / render failure / visibility): snap +
-   * verify as much as possible, then complete + unlock; never left locked.
+   *   2. normalized progress from `window.scrollY` is 1;
+   *   3. particle state consumed for that progress is final (p == 1);
+   *   4. target chapter active.
+   * Then the final state is PUBLISHED (never cleared) and the transition enters
+   * `awaiting-ack`; the renderer must acknowledge before completion.
+   *
+   * Ack phase — the renderer has consumed + rendered the published final frame:
+   * state is cleared and `onComplete` runs. A drifted viewport is corrected once
+   * before completion (Invariant B) — no blanket snap.
+   *
+   * `force` = explicit safe fallback (watchdog / visibility / failure).
    */
   const tryFinalize = useCallback(
     (controller: CinematicTransitionController, force = false): boolean => {
@@ -396,6 +407,27 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       const plan = scrollPlanRef.current;
       const boundary = activeBoundaryRef.current;
       if (!plan || !boundary || typeof window === "undefined") return false;
+
+      const state = transitionRef.current;
+
+      // ---- awaiting the scene's final-frame acknowledgement ----
+      if (controller.isAwaitingAck) {
+        if (force) {
+          finishFallback();
+          return true;
+        }
+        if (!controller.isFinalRenderAcked(state)) return false; // keep waiting
+
+        // Invariant B: only complete with the viewport at the destination.
+        const actualY = readScrollY();
+        if (Math.abs(actualY - plan.destY) > ARRIVE_EPS) {
+          snapToDestination(plan.destY);
+          const corrected = readScrollY();
+          if (Math.abs(corrected - plan.destY) > ARRIVE_EPS) return false;
+        }
+        // complete() clears state + onComplete → release(true)
+        return controller.complete(state);
+      }
 
       try {
         // fresh geometry (layout may have shifted); keep captured start
@@ -407,34 +439,43 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         plan.destY = destY;
         controller.updateDestination(destY);
 
-        // exact snap (single scroll mechanism; scroll-lock held)
-        snapToDestination(destY);
-        const actualY = readScrollY();
-        controller.updateFromScroll(actualY, transitionRef.current, performance.now());
+        if (force) {
+          finishFallback();
+          return true;
+        }
+
+        let actualY = readScrollY();
+        // Correct only when the viewport is genuinely off the destination
+        // (delayed / dropped scroll write, layout shift) and verify the result.
+        if (Math.abs(actualY - destY) > ARRIVE_EPS) {
+          snapToDestination(destY);
+          actualY = readScrollY();
+        }
+
+        // Progress + particle state derive from the ACTUAL viewport only.
+        controller.updateFromScroll(actualY, state, performance.now());
 
         const atDest = Math.abs(actualY - destY) <= ARRIVE_EPS;
-        const progressComplete = controller.isProgressComplete(actualY) || atDest;
-        const dispersionFinal = transitionRef.current.progress >= 1 - 1e-4 || atDest;
+        const progressComplete = controller.isProgressComplete(actualY);
+        const dispersionFinal = state.active && state.progress >= 1 - PROGRESS_EPS;
         const target = controller.targetChapter;
         const chapterActive = target ? isTargetChapterActive(target, actualY) : true;
 
-        if (force || (atDest && progressComplete && dispersionFinal && chapterActive)) {
-          controller.finish(transitionRef.current); // → onComplete → release(true)
-          return true;
+        // NOTE: `atDest` alone is NEVER sufficient — the published progress must
+        // be final, and even then completion waits for the renderer ack.
+        if (atDest && progressComplete && dispersionFinal && chapterActive) {
+          finalTokenRef.current += 1;
+          controller.requestFinalRender(state, finalTokenRef.current);
+          armAckWatchdog();
         }
+        return false;
       } catch {
-        // Particle/scroll failure must still complete navigation safely.
-        try {
-          snapToDestination(plan.destY);
-        } catch {
-          /* ignore */
-        }
-        controller.finish(transitionRef.current);
+        // Controller/scroll failure: complete navigation through the safe path.
+        finishFallback();
         return true;
       }
-      return false;
     },
-    [refreshBoundary, snapToDestination],
+    [armAckWatchdog, finishFallback, refreshBoundary, snapToDestination],
   );
 
   const armWatchdog = useCallback(
@@ -442,20 +483,14 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       clearWatchdog();
       const safeMs = Number.isFinite(ms) && ms > 0 ? ms : 5000;
       watchdogRef.current = setTimeout(() => {
-        const controller = controllerRef.current;
-        if (activeRef.current && controller) {
-          try {
-            // reliable finalization path + safe fallback; never strand locked
-            if (!tryFinalize(controller, true)) controller.finish(transitionRef.current);
-          } catch {
-            release(true); // never strand the viewport
-          }
-        } else if (activeRef.current) {
-          release(true);
+        watchdogRef.current = null;
+        if (activeRef.current) {
+          // Safe fallback only; never assumed to be a successful render.
+          finishFallback();
         }
       }, Math.max(safeMs * 1.75, safeMs + WATCHDOG_MARGIN_MS));
     },
-    [clearWatchdog, release, tryFinalize],
+    [clearWatchdog, finishFallback],
   );
 
   /**
@@ -477,37 +512,45 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
       let shouldContinue = false;
       try {
-        // keep viewport-derived hourglass params current
+        // keep viewport-derived stream params current
         const aspect = viewportAspect(window.innerWidth, window.innerHeight);
         const state = transitionRef.current;
         state.aspect = aspect;
         controller.setAspect(aspect, window.innerHeight, window.innerWidth);
 
-        // ---- ONE scroll write per frame; scroll pacing curve ----
-        const t = clamp((now - plan.startedAtMs) / Math.max(1, plan.durationMs), 0, 1);
-        const eased = smoothstep01(t);
-        let cmdY = plan.fromY + (plan.destY - plan.fromY) * eased;
-        if (t >= 1) cmdY = plan.destY;
-        plan.commandedY = cmdY;
-        try {
-          window.scrollTo(0, cmdY);
-        } catch {
-          /* scroll write must not break particle state; finalization still runs */
+        // Once the final state is published, no scroll write may run: the
+        // published particle state must survive until the renderer consumes it.
+        const awaiting = controller.isAwaitingAck;
+        let pacingDone = awaiting;
+
+        if (!awaiting) {
+          // ---- ONE scroll write per frame; scroll pacing curve ----
+          const t = clamp((now - plan.startedAtMs) / Math.max(1, plan.durationMs), 0, 1);
+          const eased = smoothstep01(t);
+          let cmdY = plan.fromY + (plan.destY - plan.fromY) * eased;
+          if (t >= 1) cmdY = plan.destY;
+          plan.commandedY = cmdY;
+          try {
+            window.scrollTo(0, cmdY);
+          } catch {
+            /* scroll write must not break particle state; finalization still runs */
+          }
+
+          // ---- ACTUAL viewport position is authoritative ----
+          const actualY = readScrollY();
+          controller.updateFromScroll(actualY, state, now);
+          pacingDone = t >= 1;
         }
 
-        // ---- ACTUAL viewport position is authoritative ----
-        const actualY = readScrollY();
-        controller.updateFromScroll(actualY, state, now);
-
-        // ---- completion check against the actual destination ----
-        if (t >= 1 && activeRef.current) {
+        // ---- publish final / await render ack / complete ----
+        if (pacingDone && activeRef.current) {
           if (tryFinalize(controller, false)) return;
         }
 
         shouldContinue = controllerRef.current === controller && controller.isActive && activeRef.current && generationRef.current === gen;
       } catch {
         // Particle/scroll failure: complete navigation through the safe path.
-        release(true);
+        finishFallback();
         return;
       }
 
@@ -519,7 +562,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     };
 
     rafRef.current = requestAnimationFrame(frame);
-  }, [cancelFrame, release, tryFinalize]);
+  }, [cancelFrame, finishFallback, tryFinalize]);
 
   /** Trigger a boundary by id. Idempotent + locked + exception-safe + bidirectional. */
   const trigger = useCallback(
@@ -530,21 +573,24 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
       // Fresh measurements so layout shifts can't strand us.
       measure();
-      const boundary = boundariesRef.current.find((b) => b.id === id);
-      if (!boundary) return;
-
-      // Only a boundary actually reachable right now may be triggered. Shared
-      // boundary detection (`resolveArmed`) — same logic as the indicator.
       const scrollY = readScrollY();
-      const armed = resolveArmed(boundariesRef.current, scrollY);
-      const indicator = indicatorRef.current;
-      const direction: TransitionDirection | null =
-        directionOverride ??
-        (armed && armed.id === id ? armed.direction : indicator && indicator.id === id ? indicator.direction : null);
-      if (direction === null) return;
-      if (!isBoundarySide(boundary, scrollY, direction)) return;
 
+      // Only a gate that is actually open right now may be triggered, and only
+      // in a direction that gate allows. Shared `resolveGate` — exactly the
+      // same measured geometry navigation uses.
+      const gate = resolveGate(boundariesRef.current, scrollY);
+      if (!gate || gate.id !== id) return;
+      const direction: TransitionDirection = directionOverride ?? (gate.canGoDown ? 1 : -1);
+      if (direction === 1 && !gate.canGoDown) return;
+      if (direction === -1 && !gate.canGoUp) return;
+
+      const boundary = gate.boundary;
       const maxScroll = scrollMax();
+
+      // Unreachable destination ⇒ do not start a cinematic transition on stale
+      // or impossible coordinates; leave native scrolling in place.
+      if (!isDestinationReachable(boundary, direction, maxScroll)) return;
+
       const target = destinationFor(boundary, direction, maxScroll);
       // Distance in direction of travel; <= tolerance means already arrived.
       const distance = direction === 1 ? target - scrollY : scrollY - target;
@@ -611,16 +657,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         state.boundaryId = id;
         state.direction = direction;
 
-        // release any focused hidden button safely
-        if (document.activeElement instanceof HTMLElement && document.activeElement.closest("[data-cinematic-transition]")) {
-          document.activeElement.blur();
-        }
-
         setActiveBoundaryId(id);
-        // Hide the indicator immediately; it stays hidden for the whole run.
-        indicatorRef.current = null;
-        setIndicatorBoundaryId(null);
-        setIndicatorDirectionState(null);
         setActiveDirection(direction);
         setTransitioning(true);
 
@@ -640,8 +677,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   useEffect(() => {
     sourcesRef.current = boundaries;
     measure();
-    syncIndicator();
-  }, [boundaries, measure, syncIndicator]);
+  }, [boundaries, measure]);
   useEffect(() => {
     reducedRef.current = reduced;
     transitionRef.current.reducedMotion = reduced;
@@ -670,17 +706,17 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         return;
       }
       if (disabledRef.current) return;
-      const armed = resolveArmed(boundariesRef.current, readScrollY());
-      if (!armed) return;
+      const gate = resolveGate(boundariesRef.current, readScrollY());
+      if (!gate) return;
 
-      if (armed.direction === 1 && isDownwardWheel(event.deltaY, event.deltaX)) {
+      if (gate.canGoDown && isDownwardWheel(event.deltaY, event.deltaX)) {
         event.preventDefault();
-        trigger(armed.id, 1);
+        trigger(gate.id, 1);
         return;
       }
-      if (armed.direction === -1 && isUpwardWheel(event.deltaY, event.deltaX)) {
+      if (gate.canGoUp && isUpwardWheel(event.deltaY, event.deltaX)) {
         event.preventDefault();
-        trigger(armed.id, -1);
+        trigger(gate.id, -1);
       }
     };
 
@@ -695,28 +731,25 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       if (disabledRef.current) return;
       if (event.repeat) return; // keyboard auto-repeat cannot re-trigger / skip
 
-      const armed = resolveArmed(boundariesRef.current, readScrollY());
-      if (!armed) return;
-      const id = armed.id;
-      const dir = armed.direction;
+      const gate = resolveGate(boundariesRef.current, readScrollY());
+      if (!gate) return;
+      const id = gate.id;
 
-      const onIndicatorButton = event.target instanceof HTMLElement && Boolean(event.target.closest("[data-cinematic-transition]"));
-      // On an indicator button, native click (Enter/Space) already fires; don't double-trigger.
-      if (onIndicatorButton && (event.key === "Enter" || event.key === " " || event.key === "Spacebar" || event.key === "Space")) return;
-
-      if (dir === 1 && isDownwardKey(event.key)) {
+      if (gate.canGoDown && isDownwardKey(event.key)) {
         event.preventDefault();
         trigger(id, 1);
         return;
       }
-      if (dir === -1 && isUpwardKey(event.key)) {
+      if (gate.canGoUp && isUpwardKey(event.key)) {
         event.preventDefault();
         trigger(id, -1);
         return;
       }
       if (event.key === " " || event.key === "Spacebar" || event.key === "Space") {
+        const direction = gate.canGoDown ? 1 : gate.canGoUp ? -1 : null;
+        if (direction === null) return;
         event.preventDefault();
-        trigger(id, dir);
+        trigger(id, direction);
       }
     };
 
@@ -726,7 +759,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     let touchLastY = 0;
     let touchStartT = 0;
     let touchTracking = false;
-    let touchArmed: ArmedBoundary | null = null;
+    let touchArmed: BoundaryGate | null = null;
 
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) {
@@ -742,7 +775,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       touchStartT = performance.now();
       touchTracking = !activeRef.current;
       // Arm from the position where the gesture *begins*.
-      touchArmed = touchTracking ? resolveArmed(boundariesRef.current, readScrollY()) : null;
+      touchArmed = touchTracking ? resolveGate(boundariesRef.current, readScrollY()) : null;
     };
 
     // never preventDefault here unless a transition is active (don't block native scroll).
@@ -768,12 +801,12 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         return;
       }
       touchTracking = false;
-      const armed = touchArmed;
+      const gate = touchArmed;
       touchArmed = null;
       const t = event.changedTouches[0];
       const endX = t ? t.clientX : touchLastX;
       const endY = t ? t.clientY : touchLastY;
-      if (!armed) return;
+      if (!gate) return;
       const input = {
         startX: touchStartX,
         startY: touchStartY,
@@ -781,12 +814,12 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         endY,
         durationMs: performance.now() - touchStartT,
       };
-      if (armed.direction === 1 && isDownwardSwipe(input)) {
-        trigger(armed.id, 1);
+      if (gate.canGoDown && isDownwardSwipe(input)) {
+        trigger(gate.id, 1);
         return;
       }
-      if (armed.direction === -1 && isUpwardSwipe(input)) {
-        trigger(armed.id, -1);
+      if (gate.canGoUp && isUpwardSwipe(input)) {
+        trigger(gate.id, -1);
       }
     };
 
@@ -812,19 +845,9 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     };
   }, [trigger]);
 
-  // ---- scroll + resize + measure + visibility ----
+  // ---- resize + measure + visibility ----
   useEffect(() => {
     if (typeof window === "undefined") return;
-    let frame = 0;
-
-    const onScroll = () => {
-      if (activeRef.current) return; // we drive scroll during transitions; nothing external re-reads
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        syncIndicator();
-      });
-    };
 
     const onResize = () => {
       // rAF-debounced; re-measure + re-fit; keep the transition alive.
@@ -849,22 +872,26 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
             controller?.updateDestination(destY);
           }
         }
-        syncIndicator();
       });
     };
 
     const safeComplete = () => {
       const controller = controllerRef.current;
       if (activeRef.current && controller) {
+        // If the final state is already published, the tab was merely suspended:
+        // let the scene render + ack it now instead of discarding that frame.
+        if (controller.isAwaitingAck) {
+          armAckWatchdog();
+          return;
+        }
         try {
-          // deterministic finalization; never strand scroll lock
-          if (!tryFinalize(controller, true)) controller.finish(transitionRef.current);
+          // rAF was paused mid-flight: safe fallback, never strand the lock.
+          finishFallback();
         } catch {
           release(true);
         }
       } else {
         measure();
-        syncIndicator();
       }
     };
 
@@ -875,17 +902,13 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     const onPageShow = () => safeComplete();
 
     measure();
-    syncIndicator();
     const raf = requestAnimationFrame(() => {
       measure();
-      syncIndicator();
     });
     const timeout = window.setTimeout(() => {
       measure();
-      syncIndicator();
     }, 400);
 
-    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
     window.addEventListener("pageshow", onPageShow);
@@ -898,26 +921,23 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     }
 
     return () => {
-      if (frame) cancelAnimationFrame(frame);
       cancelAnimationFrame(raf);
       if (resizeRafRef.current) cancelAnimationFrame(resizeRafRef.current);
       resizeRafRef.current = 0;
       window.clearTimeout(timeout);
-      window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
       window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("visibilitychange", onVisibility);
       ro?.disconnect();
     };
-  }, [measure, syncIndicator, release, tryFinalize]);
+  }, [armAckWatchdog, finishFallback, measure, release]);
 
   // react to disabled changes; complete + release any lock
   useEffect(() => {
     if (!disabled) return;
     if (activeRef.current) release(true);
-    else syncIndicator();
-  }, [disabled, release, syncIndicator]);
+  }, [disabled, release]);
 
   // cleanup on unmount: cancel rAF, cancel, release scroll lock, notify
   useEffect(() => {
@@ -939,27 +959,21 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       scrollPlanRef.current = null;
       controllerRef.current = null;
       activeBoundaryRef.current = null;
-      indicatorRef.current = null;
       unlockScroll();
       if (wasActive) notify(false);
     };
   }, [notify, unlockScroll]);
-
-  const effectiveIndicatorId = disabled ? null : indicatorBoundaryId;
-  const effectiveIndicatorDirection = disabled ? null : indicatorDirectionState;
 
   return useMemo<CinematicSectionTransitionsApi>(
     () => ({
       transitionRef,
       activeBoundaryId,
       transitioning,
-      indicatorBoundaryId: effectiveIndicatorId,
-      indicatorDirection: effectiveIndicatorDirection,
       activeDirection,
       trigger,
       measure,
     }),
-    [activeBoundaryId, transitioning, effectiveIndicatorId, effectiveIndicatorDirection, activeDirection, trigger, measure],
+    [activeBoundaryId, transitioning, activeDirection, trigger, measure],
   );
 }
 

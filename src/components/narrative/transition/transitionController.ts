@@ -1,5 +1,5 @@
 import type { CinematicBoundary, CinematicTransitionState, TransitionDirection, TransitionPhase, TransitionQuality, TransitionQualityProfile } from "./types";
-import { hourglassScaleFor, hourglassScaleYFor, viewportAspect } from "./hourglass";
+import { streamScaleFor, streamScaleYFor, viewportAspect } from "./flowStream";
 import { clamp, smoothstep } from "../math";
 import { qualityProfile } from "./quality";
 import {
@@ -23,7 +23,7 @@ import {
  *   normalized progress `p` ∈ [0,1]
  *     p = 0.0              transition start (original particle distribution)
  *     p ∈ [0,   0.3]       particle convergence
- *     p ∈ [0.3, 0.7]       hourglass formation + directional flow
+ *     p ∈ [0.3, 0.7]       continuous stream + directional particle flow
  *     p ∈ [0.7, 1.0]       particle dispersion
  *     p = 1.0              destination reached → transition complete
  *
@@ -31,7 +31,7 @@ import {
  *   read from the *actual* `window.scrollY`, never from a commanded value.
  *
  * Responsibilities:
- *   - determine source + destination boundaries (shared `resolveArmed` /
+ *   - determine source + destination boundaries (shared `resolveGate` /
  *     `destinationFor`, same logic as the indicator);
  *   - determine navigation direction;
  *   - calculate the actual scroll destination (sticky-aware, live geometry,
@@ -55,10 +55,10 @@ export interface CinematicTransitionControllerOptions {
   quality?: TransitionQuality;
   profile?: TransitionQualityProfile;
   aspect?: number;
-  /** Hourglass horizontal scale to fit visible area. */
-  hourglassScale?: number;
-  /** Hourglass vertical scale (independent; taller hourglass). */
-  hourglassScaleY?: number;
+  /** Channel horizontal scale to fit the visible area. */
+  streamScale?: number;
+  /** Channel vertical scale (independent; viewport height). */
+  streamScaleY?: number;
   /** Normalized `p` where convergence completes (default 0.3). */
   convergeEnd?: number;
   /** Normalized `p` where dispersion begins (default 0.7). */
@@ -86,10 +86,12 @@ export class CinematicTransitionController {
   private targetChapterId: string | null = null;
   private sourceChapterId: string | null = null;
   private boundaryId: string | null = null;
+  /** True once the final state is published and awaiting a render ack. */
+  private awaitingAck = false;
 
   private aspect: number;
-  private hourglassScale: number;
-  private hourglassScaleY: number;
+  private streamScale: number;
+  private streamScaleY: number;
   private viewportHeightPx?: number;
   private viewportWidthPx?: number;
 
@@ -103,8 +105,8 @@ export class CinematicTransitionController {
     this.convergeEnd = clamp01(options.convergeEnd ?? TRANSITION_CONVERGE_END);
     this.flowEnd = clamp01(options.flowEnd ?? TRANSITION_FLOW_END);
     this.aspect = options.aspect ?? 1.6;
-    this.hourglassScale = options.hourglassScale ?? hourglassScaleFor(this.aspect, this.reducedMotion);
-    this.hourglassScaleY = options.hourglassScaleY ?? hourglassScaleYFor(this.aspect, this.reducedMotion);
+    this.streamScale = options.streamScale ?? streamScaleFor(this.aspect, this.reducedMotion);
+    this.streamScaleY = options.streamScaleY ?? streamScaleYFor(this.aspect, this.reducedMotion);
   }
 
   get isActive(): boolean {
@@ -132,6 +134,11 @@ export class CinematicTransitionController {
   /** Actual scroll destination `destY`. */
   get destinationScrollY(): number {
     return this.destY;
+  }
+
+  /** True while the final state is published but not yet rendered. */
+  get isAwaitingAck(): boolean {
+    return this.awaitingAck;
   }
 
   /** Scroll `scrollY` at transition start. */
@@ -175,8 +182,8 @@ export class CinematicTransitionController {
     if (overrides?.reducedMotion !== undefined) this.reducedMotion = overrides.reducedMotion;
     if (overrides?.aspect !== undefined) this.aspect = overrides.aspect;
     if (overrides?.direction !== undefined) this.direction = overrides.direction;
-    this.hourglassScale = hourglassScaleFor(this.aspect, this.reducedMotion);
-    this.hourglassScaleY = hourglassScaleYFor(this.aspect, this.reducedMotion, this.viewportHeightPx, this.viewportWidthPx);
+    this.streamScale = streamScaleFor(this.aspect, this.reducedMotion);
+    this.streamScaleY = streamScaleYFor(this.aspect, this.reducedMotion, this.viewportHeightPx, this.viewportWidthPx);
     if (boundary?.convergeMs || boundary?.flowMs || boundary?.disperseMs) {
       this.profile = qualityProfile(this.profile.quality, {
         convergeMs: boundary.convergeMs,
@@ -194,7 +201,7 @@ export class CinematicTransitionController {
     const startY = overrides?.startY ?? 0;
     const destY =
       overrides?.destY ??
-      (measured && typeof measured.toStart === "number" ? destinationFor(measured, this.direction, maxScroll) : startY);
+      (measured && typeof measured.entry === "number" ? destinationFor(measured, this.direction, maxScroll) : startY);
     this.setScrollRange(startY, destY);
 
     this.setPhase(this.reducedMotion ? "disperse" : "converge");
@@ -229,6 +236,9 @@ export class CinematicTransitionController {
       clearState(state, this.direction);
       return 0;
     }
+    // Once the final state is published it must survive untouched until the
+    // scene has rendered it; scroll readback no longer rewrites the phase.
+    if (this.awaitingAck) return this.progress;
     const y = Number.isFinite(scrollY) ? scrollY : this.scrollY;
     this.scrollY = y;
     const p = this.progressAt(y);
@@ -256,15 +266,15 @@ export class CinematicTransitionController {
     }
     if (phase !== this.phase) this.setPhase(phase);
 
-    // hourglass formation + directional flow — pure functions of `p`
-    const hourglass = reduced ? 0 : hourglassFromProgress(p, this.convergeEnd, this.flowEnd);
+    // stream blend + directional flow — pure functions of `p`
+    const streamBlend = reduced ? 0 : streamFromProgress(p, this.convergeEnd, this.flowEnd);
     const flow = reduced ? 0 : this.direction * p * FLOW_CYCLES;
 
     state.active = true;
     state.phase = this.phase;
     state.phaseProgress = phaseProgress;
     state.progress = p;
-    state.convergence = hourglass;
+    state.convergence = streamBlend;
     state.flow = flow;
     state.direction = this.direction;
     state.reducedMotion = reduced;
@@ -273,8 +283,8 @@ export class CinematicTransitionController {
     state.secondaryEffects = this.profile.secondaryEffects;
     state.shaderQuality = this.profile.shaderQuality;
     state.driftScale = this.profile.driftScale;
-    state.hourglassScale = this.hourglassScale;
-    state.hourglassScaleY = this.hourglassScaleY;
+    state.streamScale = this.streamScale;
+    state.streamScaleY = this.streamScaleY;
     state.aspect = this.aspect;
     state.boundaryId = this.boundaryId;
     state.updatedAt = nowMs;
@@ -293,10 +303,58 @@ export class CinematicTransitionController {
     this.onPhaseChange?.(phase);
   }
 
-  /** Force completion. Always safe. Idempotent. Caller must already be at dest. */
+  /**
+   * Publish the final dispersion state and require a render acknowledgement.
+   * The shared state deliberately stays `active` with `progress = 1` so the
+   * scene consumes (and renders) it before the lifecycle may reset anything.
+   */
+  requestFinalRender(state: CinematicTransitionState, token: number): void {
+    if (!this.isActive || this.awaitingAck) return;
+    this.awaitingAck = true;
+    this.phase = "awaiting-ack";
+    this.progress = TRANSITION_COMPLETE;
+    state.active = true;
+    state.phase = "awaiting-ack";
+    state.progress = TRANSITION_COMPLETE;
+    state.phaseProgress = 1;
+    state.convergence = 0;
+    state.finalRenderToken = token;
+  }
+
+  /** Whether the scene has consumed + rendered the published final state. */
+  isFinalRenderAcked(state: CinematicTransitionState): boolean {
+    return this.awaitingAck && state.finalRenderToken !== 0 && state.renderedToken === state.finalRenderToken;
+  }
+
+  /**
+   * Complete the transition. Only succeeds once the final frame has been
+   * acknowledged; the caller must use the explicit `finish()` fallback if the
+   * renderer can never acknowledge. Clears the shared state + notifies.
+   */
+  complete(state: CinematicTransitionState): boolean {
+    if (!this.isActive) return false;
+    if (this.awaitingAck && !this.isFinalRenderAcked(state)) return false;
+    const direction = this.direction;
+    this.awaitingAck = false;
+    this.phase = "idle";
+    this.progress = 0;
+    this.distance = 0;
+    this.targetChapterId = null;
+    clearState(state, direction);
+    this.onComplete?.();
+    return true;
+  }
+
+  /**
+   * Force completion. Always safe + idempotent. This is the SAFE FALLBACK only
+   * (watchdog, hidden tab, missing renderer, runtime failure): it does not wait
+   * for a render acknowledgement and must not be used on the normal path.
+   * Caller must already be at (or have corrected to) the destination.
+   */
   finish(state: CinematicTransitionState): void {
     if (!this.isActive) return;
     const direction = this.direction;
+    this.awaitingAck = false;
     this.phase = "idle";
     this.progress = 0;
     this.distance = 0;
@@ -311,13 +369,14 @@ export class CinematicTransitionController {
     this.aspect = aspect;
     if (viewportHeightPx !== undefined && Number.isFinite(viewportHeightPx)) this.viewportHeightPx = viewportHeightPx;
     if (viewportWidthPx !== undefined && Number.isFinite(viewportWidthPx)) this.viewportWidthPx = viewportWidthPx;
-    this.hourglassScale = hourglassScaleFor(aspect, this.reducedMotion);
-    this.hourglassScaleY = hourglassScaleYFor(aspect, this.reducedMotion, this.viewportHeightPx, this.viewportWidthPx);
+    this.streamScale = streamScaleFor(aspect, this.reducedMotion);
+    this.streamScaleY = streamScaleYFor(aspect, this.reducedMotion, this.viewportHeightPx, this.viewportWidthPx);
   }
 
   /** Cancel without invoking `onComplete` (unmount / disable / safe fallback). */
   cancel(state: CinematicTransitionState): void {
     const direction = this.direction;
+    this.awaitingAck = false;
     this.phase = "idle";
     this.progress = 0;
     this.distance = 0;
@@ -331,11 +390,11 @@ export class CinematicTransitionController {
   }
 }
 
-/** Flow cycles through the waist across a full transition (scroll-keyed). */
+/** Flow cycles through the channel across a full transition (scroll-keyed). */
 export const FLOW_CYCLES = 1;
 
-/** Hourglass formation ∈ [0,1]: ramp 0→convergeEnd, hold, ramp down flowEnd→1. */
-function hourglassFromProgress(p: number, convergeEnd: number, flowEnd: number): number {
+/** Stream blend ∈ [0,1]: ramp 0→convergeEnd, hold, ramp down flowEnd→1. */
+function streamFromProgress(p: number, convergeEnd: number, flowEnd: number): number {
   const inn = smoothstep(0, convergeEnd, p);
   const out = smoothstep(flowEnd, TRANSITION_COMPLETE, p);
   return clamp01(inn * (1 - out));
@@ -353,9 +412,12 @@ function clearState(state: CinematicTransitionState, direction: TransitionDirect
   state.secondaryEffects = true;
   state.shaderQuality = 1;
   state.driftScale = 1;
-  state.hourglassScale = 1;
-  state.hourglassScaleY = 1;
+  state.streamScale = 1;
+  state.streamScaleY = 1;
   state.boundaryId = null;
+  state.finalRenderToken = 0;
+  state.renderedToken = 0;
+  state.renderedProgress = 0;
 }
 
 /** Re-export for callers computing aspect. */

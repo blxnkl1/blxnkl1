@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { DIVISION_ACCENTS_LIGHT, type DeckItem } from "@/content/narrative";
+import { DIVISION_ACCENTS, DIVISION_ACCENTS_LIGHT, DIVISION_PALETTES, type DeckItem } from "@/content/narrative";
 import type { Locale } from "@/i18n/config";
 import { clamp, damp, lerp, smoothstep } from "../math";
 import type { NarrativeProgress, NarrativeProgressRef } from "../scroll";
@@ -14,11 +14,17 @@ import type { SceneInput } from "./useSceneInput";
 const CARD_WIDTH = 1.8;
 const CARD_HEIGHT = 2.5;
 
-const ACCENT_MAP: Record<string, string> = {
-  "#42E69A": DIVISION_ACCENTS_LIGHT.apps,
-  "#3D8BFF": DIVISION_ACCENTS_LIGHT.labs,
-  "#9B6CFF": DIVISION_ACCENTS_LIGHT.games,
-  "#FFA21F": DIVISION_ACCENTS_LIGHT.sec,
+const LIGHT_ACCENTS: Record<string, string> = {
+  // Project cards keep the approved brand accents.
+  [DIVISION_ACCENTS.apps]: DIVISION_ACCENTS_LIGHT.apps,
+  [DIVISION_ACCENTS.labs]: DIVISION_ACCENTS_LIGHT.labs,
+  [DIVISION_ACCENTS.games]: DIVISION_ACCENTS_LIGHT.games,
+  [DIVISION_ACCENTS.sec]: DIVISION_ACCENTS_LIGHT.sec,
+  // Division cards use the palette sampled from their logo artwork.
+  [DIVISION_PALETTES.apps.primary]: DIVISION_PALETTES.apps.primaryLight,
+  [DIVISION_PALETTES.labs.primary]: DIVISION_PALETTES.labs.primaryLight,
+  [DIVISION_PALETTES.games.primary]: DIVISION_PALETTES.games.primaryLight,
+  [DIVISION_PALETTES.sec.primary]: DIVISION_PALETTES.sec.primaryLight,
 };
 
 interface CardDeckProps {
@@ -49,7 +55,10 @@ export default function CardDeck({
   const materials = useMemo(() => {
     const light = theme === "light";
     return items.map((item) => {
-      const accent = light ? (ACCENT_MAP[item.color] ?? item.color) : item.color;
+      const palette = item.palette ? DIVISION_PALETTES[item.palette] : null;
+      const accent = light
+        ? (palette?.primaryLight ?? LIGHT_ACCENTS[item.color] ?? item.color)
+        : item.color;
       const texture = createCardLabelTexture(item, { theme, locale, accent });
       return new THREE.ShaderMaterial({
         vertexShader: CARD_VERTEX,
@@ -64,7 +73,12 @@ export default function CardDeck({
           uOpacity: { value: 1 },
           uLight: { value: light ? 1 : 0 },
           uDim: { value: light ? 0.66 : 0.42 },
+          uPalette: { value: palette ? 1 : 0 },
           uColor: { value: new THREE.Color(accent) },
+          uColorB: { value: new THREE.Color(palette?.secondary ?? accent) },
+          uTint: { value: new THREE.Color(palette?.tint ?? "#122019") },
+          uLightTint: { value: new THREE.Color(palette?.tintLight ?? "#EDF3EF") },
+          uEdge: { value: new THREE.Color(palette?.edge ?? (light ? "#BFD9CB" : "#85D1AA")) },
           uLabel: { value: texture },
         },
       });
@@ -75,6 +89,7 @@ export default function CardDeck({
     return () => {
       materials.forEach((material) => {
         const texture = material.uniforms.uLabel.value as THREE.Texture | null;
+        (texture?.userData.cancel as (() => void) | undefined)?.();
         texture?.dispose();
         material.dispose();
       });

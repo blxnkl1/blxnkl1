@@ -1,5 +1,5 @@
 import Link from "next/link";
-import BrandMark from "@/components/brand/BrandMark";
+import Image from "next/image";
 import ProductCard from "@/components/cards/ProductCard";
 import ProjectCard from "@/components/cards/ProjectCard";
 import PageHero from "@/components/ui/PageHero";
@@ -35,7 +35,14 @@ export default function DivisionView({ locale, divisionId }: { locale: Locale; d
           description={division.description[locale]}
         >
           <div className="mt-6 flex flex-wrap items-center gap-4">
-            <BrandMark className="h-9 w-9 text-[var(--accent-division)]" glow />
+            <Image
+              src={`/brand/blxnkl1-${division.id}.webp`}
+              alt=""
+              width={256}
+              height={256}
+              priority
+              className="division-logo h-9 w-9 object-contain"
+            />
             <p className="text-base text-[var(--accent-division)] md:text-lg">{division.tagline[locale]}</p>
           </div>
 

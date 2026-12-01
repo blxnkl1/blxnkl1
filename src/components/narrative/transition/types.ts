@@ -1,5 +1,5 @@
 /**
- * Cinematic hourglass section transitions.
+ * Cinematic particle data-flow section transitions.
  *
  * Animation state lives in its own `CinematicTransitionState`, kept entirely
  * separate from ordinary section content. The state machine is framework
@@ -22,13 +22,21 @@ export interface CinematicBoundary {
   maxQuality?: TransitionQuality;
 }
 
-/** Particle-transition phases. */
-export type TransitionPhase = "idle" | "converge" | "flow" | "disperse";
+/**
+ * Particle-transition phases.
+ *
+ * `awaiting-ack` is an explicit final-render state: the controller has
+ * published the final dispersion state, but the shared state must stay active
+ * until the scene renders it and acknowledges the frame. The transition may
+ * only return to `idle` after that acknowledgement (or an explicit safe
+ * fallback).
+ */
+export type TransitionPhase = "idle" | "converge" | "flow" | "disperse" | "awaiting-ack";
 
 /**
- * Navigation direction through the hourglass.
- * +1 = downward (enter `to`; particles flow down the waist);
- * -1 = upward (return to `from`; particles flow up the waist).
+ * Navigation direction of the particle flow.
+ * +1 = downward (enter `to`; particles travel down the channel);
+ * -1 = upward (return to `from`; particles travel up the channel).
  */
 export type TransitionDirection = 1 | -1;
 
@@ -40,9 +48,9 @@ export interface TransitionQualityProfile {
   quality: TransitionQuality;
   /** Fraction of existing particles drawn during the transition (resting = 1). */
   particleFraction: number;
-  /** Flow speed (recycles per second through the waist; signed by direction). */
+  /** Flow speed (recycles per second along the channel; signed by direction). */
   flowSpeed: number;
-  /** Secondary drift multiplier applied while in hourglass. */
+  /** Secondary drift multiplier applied while in the stream. */
   driftScale: number;
   /** Whether simplified secondary effects are allowed. */
   secondaryEffects: boolean;
@@ -63,7 +71,7 @@ export interface CinematicTransitionState {
   progress: number;
   /** 0..1 progress *within the current phase* (drives the coordinated scroll). */
   phaseProgress: number;
-  /** 0..1 hourglass blend sent to the shader (`uHourglass`). */
+  /** 0..1 convergence blend of the particle stream (diagnostic). */
   convergence: number;
   /** Accumulated flow cycles through the waist (`uFlow`); signed by `direction`. */
   flow: number;
@@ -73,10 +81,10 @@ export interface CinematicTransitionState {
   reducedMotion: boolean;
   /** Viewport width / height; portrait adaptation. */
   aspect: number;
-  /** Hourglass horizontal scale to fit visible area. */
-  hourglassScale: number;
-  /** Hourglass vertical scale (independent; taller hourglass, viewport-adapted). */
-  hourglassScaleY: number;
+  /** Channel horizontal scale to fit the visible area (viewport aspect). */
+  streamScale: number;
+  /** Channel vertical scale (independent; viewport-height adapted). */
+  streamScaleY: number;
   /** Fraction of particles drawn (restored to 1 when inactive). */
   particleFraction: number;
   /** Secondary effects allowed. */
@@ -90,6 +98,21 @@ export interface CinematicTransitionState {
   boundaryId: string | null;
   /** Monotonic timestamp of last update (performance.now()). */
   updatedAt: number;
+  /**
+   * Monotonic token published by the lifecycle when the final dispersion state
+   * must be rendered before the transition may reset. 0 = nothing pending.
+   */
+  finalRenderToken: number;
+  /**
+   * Token of the last final state that the scene actually consumed while
+   * updating its uniforms (written from the render loop, read by the
+   * lifecycle). Equality with `finalRenderToken` is the render handshake.
+   */
+  renderedToken: number;
+  /** Progress value the scene consumed in its most recent frame (diagnostic). */
+  renderedProgress: number;
+  /** Monotonic count of scene frames rendered while a transition was active. */
+  renderFrames: number;
 }
 
 export function createCinematicTransitionState(): CinematicTransitionState {
@@ -104,8 +127,8 @@ export function createCinematicTransitionState(): CinematicTransitionState {
     quality: "high",
     reducedMotion: false,
     aspect: 1.6,
-    hourglassScale: 1,
-    hourglassScaleY: 1,
+    streamScale: 1,
+    streamScaleY: 1,
     particleFraction: 1,
     secondaryEffects: true,
     shaderQuality: 1,
@@ -113,5 +136,9 @@ export function createCinematicTransitionState(): CinematicTransitionState {
     fps: 60,
     boundaryId: null,
     updatedAt: 0,
+    finalRenderToken: 0,
+    renderedToken: 0,
+    renderedProgress: 0,
+    renderFrames: 0,
   };
 }

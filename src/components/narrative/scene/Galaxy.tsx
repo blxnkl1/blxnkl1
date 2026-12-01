@@ -15,7 +15,7 @@ interface GalaxyProps {
   theme: "dark" | "light";
   reducedMotion: boolean;
   count: number;
-  /** Cinematic hourglass transition state (kept separate from content). */
+  /** Cinematic particle data-flow transition state (kept separate from content). */
   transitionRef?: React.MutableRefObject<CinematicTransitionState>;
 }
 
@@ -62,8 +62,8 @@ function smoothstep01(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Hourglass formation from authoritative scroll `p` (matches GLSL). */
-function hourglassFromProgress(p: number): number {
+/** Data-flow blend from authoritative scroll `p` (matches GLSL). */
+function streamFromProgress(p: number): number {
   return clamp01(smoothstep01(0, 0.3, p) * (1 - smoothstep01(0.7, 1, p)));
 }
 
@@ -94,13 +94,13 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
           uColorB: { value: new THREE.Color("#A2FFD0") },
           uOpacity: { value: 0.55 },
           uLight: { value: 0 },
-          // cinematic hourglass transition (single authoritative progress)
+          // cinematic particle data flow (single authoritative progress)
           uTransition: { value: 0 },
           uDirection: { value: 1 },
           uReducedMotion: { value: 0 },
           uAspect: { value: 1.6 },
-          uHourglassScale: { value: 1 },
-          uHourglassScaleY: { value: 1 },
+          uStreamScale: { value: 1 },
+          uStreamScaleY: { value: 1 },
           uQuality: { value: 1 },
           uDriftScale: { value: 1 },
           uSecondary: { value: 1 },
@@ -152,20 +152,20 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
     uniforms.uPixelRatio.value = state.gl.getPixelRatio();
     uniforms.uDrift.value = reducedMotion ? 0 : 0.06;
 
-    // Cinematic hourglass transition (animation state separate from content).
+    // Cinematic particle data flow (animation state separate from content).
     // SINGLE authoritative source: normalized scroll progress `tr.progress`.
     const tr = transitionRef?.current;
     const active = Boolean(tr && tr.active);
     const reducedTransition = active && Boolean(tr?.reducedMotion);
     const transitionProgress = active ? clamp01(tr?.progress ?? 0) : 0;
-    // local hourglass (for resting suppression); shader derives its own
-    const hourglass = active && !reducedTransition ? hourglassFromProgress(transitionProgress) : 0;
+    // local stream blend (for resting suppression); shader derives its own
+    const stream = active ? streamFromProgress(transitionProgress) : 0;
     uniforms.uTransition.value = transitionProgress;
     uniforms.uDirection.value = tr?.direction ?? 1;
     uniforms.uReducedMotion.value = reducedTransition ? 1 : 0;
     uniforms.uAspect.value = tr ? tr.aspect : 1.6;
-    uniforms.uHourglassScale.value = tr ? tr.hourglassScale : 1;
-    uniforms.uHourglassScaleY.value = tr ? tr.hourglassScaleY : 1;
+    uniforms.uStreamScale.value = tr ? tr.streamScale : 1;
+    uniforms.uStreamScaleY.value = tr ? tr.streamScaleY : 1;
     uniforms.uQuality.value = tr ? tr.shaderQuality : 1;
     uniforms.uDriftScale.value = tr ? tr.driftScale : 1;
     uniforms.uSecondary.value = tr && tr.active ? (tr.secondaryEffects ? 1 : 0) : 1;
@@ -175,11 +175,25 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
     const drawCount = Math.max(1, Math.floor(count * fraction));
     if (geometry.drawRange.count !== drawCount) geometry.setDrawRange(0, drawCount);
 
-    // Suppress ordinary parallax/rotation while the hourglass is forming so the
-    // silhouette stays recognisable; restored when not transitioning.
-    const resting = 1 - hourglass;
+    // Suppress ordinary parallax/rotation while the current is forming so the
+    // flow stays readable; restored when not transitioning.
+    const resting = 1 - stream;
     points.rotation.y = time * 0.02 * resting;
     points.position.y = (progress.scrollY / Math.max(1, progress.viewportHeight)) * 0.35 * resting;
+
+    // ---- final-frame acknowledgement ----
+    // Arguments are set for this render pass; R3F renders immediately after
+    // useFrame. Acknowledging here tells the lifecycle that the published final
+    // state (p = 1) has actually been consumed by the renderer, so it may now
+    // reset. Only the token exactly matching the published one is accepted, and
+    // only while the final progress is truly 1.
+    if (tr) {
+      tr.renderFrames += 1;
+      tr.renderedProgress = transitionProgress;
+      if (tr.active && tr.finalRenderToken !== 0 && transitionProgress >= 1 - 1e-4) {
+        tr.renderedToken = tr.finalRenderToken;
+      }
+    }
   });
 
   return <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />;

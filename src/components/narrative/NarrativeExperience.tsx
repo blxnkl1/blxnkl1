@@ -17,7 +17,6 @@ import NarrativeSections from "./NarrativeSections";
 import { createNarrativeProgress } from "./scroll";
 import { useCinematicSectionTransitions } from "@/components/narrative/transition/useCinematicSectionTransitions";
 import { CINEMATIC_TRANSITIONS } from "@/components/narrative/transition/transitions";
-import CinematicSectionTransition from "@/components/narrative/transition/CinematicSectionTransition";
 
 const MOTION_STORAGE_KEY = "blxnkl1-reduce-motion";
 const SECTION_IDS: ChapterId[] = [
@@ -50,6 +49,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const [activeProject, setActiveProject] = useState(0);
   const [sceneActive, setSceneActive] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
+  const [footerInView, setFooterInView] = useState(false);
 
   const barRef = useRef<HTMLElement>(null);
   const philosophyRailRef = useRef<HTMLElement>(null);
@@ -67,6 +67,8 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const divisionRef = useRef(0);
   const projectRef = useRef(0);
   const reduceRef = useRef(false);
+  const footerInViewRef = useRef(false);
+  const footerTopRef = useRef<number | null>(null);
   const sectionsRef = useRef<Record<string, { top: number; height: number }>>({});
 
   /** Read the saved motion preference, or fall back to the system setting. */
@@ -119,6 +121,10 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         const rect = element.getBoundingClientRect();
         sectionsRef.current[id] = { top: rect.top + window.scrollY, height: rect.height };
       });
+      // The footer sits outside this component, so its boundary is measured
+      // directly. It marks the end of the narrative chrome's scroll lifecycle.
+      const footer = document.getElementById("site-footer");
+      footerTopRef.current = footer ? footer.getBoundingClientRect().top + window.scrollY : null;
     };
 
     const progressOf = (id: string, scrollY: number, viewport: number) => {
@@ -209,15 +215,32 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
       if (projectCaptionRef.current) projectCaptionRef.current.style.opacity = String(projectCaptionOpacity);
       if (projectDotsRef.current) projectDotsRef.current.style.opacity = String(projectCaptionOpacity);
 
-      // Finale copy
+      // The footer boundary is measured once per update; it is both the end of
+      // the narrative chrome and the point where the finale copy must yield.
+      const footerTop = footerTopRef.current;
+      const footerVisible = footerTop !== null && scrollY + viewport >= footerTop - 1;
+
+      // Finale copy. Hide it as soon as the footer enters the viewport so the
+      // sticky Section 08 stage cannot linger behind the footer; scrolling back
+      // up restores it through the same arrival curve.
       if (finaleInnerRef.current) {
-        finaleInnerRef.current.style.opacity = String(smoothstep(0.55, 0.95, progress.finaleArrival));
+        finaleInnerRef.current.style.opacity = footerVisible
+          ? "0"
+          : String(smoothstep(0.55, 0.95, progress.finaleArrival));
       }
 
       // Dock progress
       if (barRef.current) {
         const scrollable = document.documentElement.scrollHeight - viewport;
         barRef.current.style.width = `${clamp(scrollY / Math.max(1, scrollable)) * 100}%`;
+      }
+
+      // Release the fixed chapter/progress chrome as soon as the footer enters
+      // the viewport. The finale's sticky stage has already ended at this exact
+      // boundary, so the footer becomes the only remaining scroll surface.
+      if (footerVisible !== footerInViewRef.current) {
+        footerInViewRef.current = footerVisible;
+        setFooterInView(footerVisible);
       }
 
       // Pause the WebGL scene while the Research + About panels fully cover it.
@@ -289,7 +312,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     };
   }, [menuOpen]);
 
-  // Cinematic hourglass section transitions (reusable; state separate from content).
+  // Cinematic particle data-flow section transitions (state separate from content).
   const cinematic = useCinematicSectionTransitions({
     boundaries: CINEMATIC_TRANSITIONS,
     reducedMotion: reduceMotion,
@@ -347,7 +370,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     <div
       className={`narrative-root ${ready ? "is-ready" : ""} ${reduceMotion ? "is-reduced" : ""} ${
         cinematic.transitioning ? "is-cinematic-transition" : ""
-      }`}
+      } ${footerInView ? "is-footer" : ""}`}
     >
       {preferenceReady ? (
         <NarrativeLoader
@@ -410,25 +433,6 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         />
       </main>
 
-      {/* Single cinematic-transition indicator (fixed overlay; enabled
-          boundaries only). Its visibility/direction are derived from the live
-          measured boundary + scroll position, in both directions. */}
-      {cinematic.indicatorBoundaryId ? (
-        <CinematicSectionTransition
-          id={cinematic.indicatorBoundaryId}
-          active
-          transitioning={cinematic.transitioning}
-          direction={cinematic.indicatorDirection}
-          label={
-            cinematic.indicatorDirection === -1
-              ? content.ui.transitionPrev[locale]
-              : content.ui.transitionNext[locale]
-          }
-          onTrigger={cinematic.trigger}
-          reducedMotion={reduceMotion}
-        />
-      ) : null}
-
       <NarrativeDock
         locale={locale}
         content={content}
@@ -438,6 +442,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         onToggleMotion={toggleMotion}
         barRef={barRef}
         inert={menuOpen}
+        released={footerInView}
       />
 
       <noscript>

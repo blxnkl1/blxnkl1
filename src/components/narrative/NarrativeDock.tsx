@@ -12,6 +12,8 @@ interface NarrativeDockProps {
   onToggleMotion: () => void;
   barRef: React.RefObject<HTMLElement | null>;
   inert?: boolean;
+  /** True once the footer owns the viewport; fades the narrative chrome out. */
+  released?: boolean;
 }
 
 export default function NarrativeDock({
@@ -23,12 +25,16 @@ export default function NarrativeDock({
   onToggleMotion,
   barRef,
   inert,
+  released,
 }: NarrativeDockProps) {
   const ui = content.ui;
   const motionLabel = reduceMotion ? ui.reduceMotionOn[locale] : ui.reduceMotionOff[locale];
 
   return (
-    <div className="narrative-dock" inert={inert || undefined}>
+    <div
+      className={`narrative-dock ${released ? "is-released" : ""}`}
+      inert={inert || released || undefined}
+    >
       <div className="narrative-chapter" aria-live="polite">
         <b>{String(chapterIndex + 1).padStart(2, "0")}</b>
         <span>{chapterName}</span>

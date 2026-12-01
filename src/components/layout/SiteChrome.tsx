@@ -12,8 +12,8 @@ interface SiteChromeProps {
   children: ReactNode;
 }
 
-/** Shared page chrome for both root layouts. The home route is handled by the
- * narrative experience and deliberately has no catalogue header/footer. */
+/** Shared page chrome for both root layouts. The home route keeps the narrative
+ * header/menu/dock and still ends with the shared footer. */
 export default function SiteChrome({ locale, dict, children }: SiteChromeProps) {
   return (
     <ChromeGate

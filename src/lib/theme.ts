@@ -13,10 +13,13 @@ export type SceneTheme = "dark" | "light";
  * configuration so the scene never grows its own scattered light/dark branches.
  *
  * The bracket outline itself is shared (`bracketGeometry.ts`) and must not be
- * changed from here — only the framing and finish. The light theme sits the mark
- * a little higher, smaller and lighter so it supports the headline on a pale
- * backdrop instead of competing with it; the dark theme keeps its approved
- * appearance exactly.
+ * changed from here. Both themes render the exact same 3D geometry: the shared
+ * extruded mark, the same `scale`, the same spacing between brackets, and the
+ * same framing (`rise`). The dark theme keeps its approved appearance exactly;
+ * the only per-theme differences are material/finish: base color, emissive
+ * color and intensity, metalness/roughness, contrast (edge color/opacity), and
+ * opacity. The light theme uses a darker, slightly stronger finish so the
+ * identical mark stays clearly visible on a pale backdrop.
  */
 export const FINALE_MARK_APPEARANCE = {
   dark: {
@@ -32,8 +35,9 @@ export const FINALE_MARK_APPEARANCE = {
     edgeOpacity: 0.22,
   },
   light: {
-    scale: 0.48,
-    rise: 0.2,
+    // Same scale as dark: identical 3D geometry across themes; only finish differs.
+    scale: 0.7,
+    rise: 0.1,
     color: "#2C7F60",
     emissive: "#0B8F57",
     emissiveIntensity: 0.18,

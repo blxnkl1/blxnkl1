@@ -39,10 +39,19 @@ export function createCardLabelTexture(item: DeckItem, options: LabelOptions): T
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) {
-    const fallback = new THREE.CanvasTexture(canvas);
-    return fallback;
-  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  if (!context) return texture;
+
+  let cancelled = false;
+  texture.userData.cancel = () => {
+    cancelled = true;
+  };
 
   const ink = theme === "light" ? "#0B1F16" : "#F5F9F6";
   const rtl = locale === "fa";
@@ -67,6 +76,12 @@ export function createCardLabelTexture(item: DeckItem, options: LabelOptions): T
         context.strokeRect(220 + x * 92, 210 + y * 92, 58, 58);
       }
     }
+  } else if (item.logo) {
+    // Keep the existing accent ring as the logo's backdrop.
+    context.globalAlpha = 0.9;
+    context.beginPath();
+    context.arc(width / 2, 390, 205, 0.2, Math.PI * 1.78);
+    context.stroke();
   } else {
     const mark = item.mark ?? item.name.charAt(0);
     context.globalAlpha = 0.58;
@@ -100,10 +115,30 @@ export function createCardLabelTexture(item: DeckItem, options: LabelOptions): T
   context.fillStyle = accent;
   context.fillText(item.tag[locale], x, y - 6);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.generateMipmaps = false;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.colorSpace = THREE.SRGBColorSpace;
+  if (item.logo) {
+    // Bake the logo into the same card texture; contain-fit keeps its aspect
+    // ratio, and the texture is only re-uploaded once the image arrives.
+    const image = new Image();
+    image.decoding = "async";
+    image.onload = () => {
+      if (cancelled) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const box = 420;
+      const scale = Math.min(box / image.naturalWidth, box / image.naturalHeight);
+      const drawWidth = image.naturalWidth * scale;
+      const drawHeight = image.naturalHeight * scale;
+      ctx.drawImage(
+        image,
+        width / 2 - drawWidth / 2,
+        390 - drawHeight / 2,
+        drawWidth,
+        drawHeight,
+      );
+      texture.needsUpdate = true;
+    };
+    image.src = item.logo;
+  }
+
   return texture;
 }

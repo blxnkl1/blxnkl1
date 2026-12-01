@@ -41,7 +41,7 @@ function StaticBackdrop({ showMark = false }: { showMark?: boolean }) {
 
 interface NarrativeSceneProps {
   progressRef: NarrativeProgressRef;
-  /** Cinematic hourglass transition state (separate from section content). */
+  /** Cinematic particle data-flow transition state (separate from section content). */
   transitionRef?: React.MutableRefObject<CinematicTransitionState>;
   /** True while a cinematic transition is running. */
   transitioning?: boolean;

@@ -31,12 +31,17 @@ export interface DeckItem {
   name: string;
   tag: Localized;
   description: Localized;
-  /** Dark-theme accent from the approved brand palette. */
+  /** Dark-theme accent: the division's logo colour for divisions, the
+   * approved brand-palette accent for project cards. */
   color: string;
   /** Card shader pattern index. */
   pattern: number;
   /** Baked graphic identifier; `grid` draws the Infinite Toolbox tile motif. */
   mark?: "F" | "D" | "T" | "grid";
+  /** Official division logo rendered as the card's central identifier. */
+  logo?: string;
+  /** Division palette derived from the official logo artwork. */
+  palette?: DivisionPaletteId;
 }
 
 /**
@@ -73,7 +78,6 @@ export interface NarrativeContent {
     titleWord: Localized;
     titleAfter: Localized;
     description: Localized;
-    scrollHint: Localized;
   };
   philosophy: {
     principles: { title: Localized; body: Localized }[];
@@ -104,7 +108,6 @@ export interface NarrativeContent {
   };
   finale: {
     title: Localized;
-    copyright: Localized;
   };
   menu: {
     footer: Localized;
@@ -124,8 +127,6 @@ export interface NarrativeContent {
     themeDark: Localized;
     language: Localized;
     sceneNotice: Localized;
-    transitionNext: Localized;
-    transitionPrev: Localized;
   };
 }
 
@@ -143,6 +144,65 @@ export const DIVISION_ACCENTS_LIGHT = {
   games: "#6B33C7",
   sec: "#A15C00",
 } as const;
+
+/**
+ * Division card palettes, sampled from the official logo artwork in
+ * `public/brand/`: the dominant mark colour (primary), its deeper shadow
+ * (secondary), a dark canvas tint, a pale canvas tint for light theme, and a
+ * border/edge-light colour. The 3D card no longer assumes the brand mint
+ * surrounds every division mark.
+ */
+export type DivisionPaletteId = "apps" | "labs" | "games" | "sec";
+
+export interface DivisionPalette {
+  /** Dominant colour of the division mark. */
+  primary: string;
+  /** Darkened primary for labels on the pale light-theme card. */
+  primaryLight: string;
+  /** Deeper supporting colour for interior depth. */
+  secondary: string;
+  /** Dark-theme card canvas tint. */
+  tint: string;
+  /** Light-theme card canvas tint. */
+  tintLight: string;
+  /** Border and edge-light colour. */
+  edge: string;
+}
+
+export const DIVISION_PALETTES: Record<DivisionPaletteId, DivisionPalette> = {
+  apps: {
+    primary: "#F04A78",
+    primaryLight: "#B81D4B",
+    secondary: "#9E1B40",
+    tint: "#3A1624",
+    tintLight: "#FBE9EF",
+    edge: "#FF8EAD",
+  },
+  labs: {
+    primary: "#A8B5F5",
+    primaryLight: "#3A55C7",
+    secondary: "#2742AF",
+    tint: "#18244A",
+    tintLight: "#EAEFFD",
+    edge: "#C9D3FF",
+  },
+  games: {
+    primary: "#E2A5F2",
+    primaryLight: "#8A3FC2",
+    secondary: "#5E2499",
+    tint: "#2C1540",
+    tintLight: "#F5EAFB",
+    edge: "#F0C4FA",
+  },
+  sec: {
+    primary: "#F1A171",
+    primaryLight: "#B35F26",
+    secondary: "#A85724",
+    tint: "#3A1F0E",
+    tintLight: "#FBEFE4",
+    edge: "#F8C7A4",
+  },
+};
 
 const chapters: NarrativeChapter[] = [
   { id: "intro", name: { en: "Introduction", fa: "مقدمه" } },
@@ -164,8 +224,10 @@ const divisionItems: DeckItem[] = [
       en: "Digital products, desktop and web applications, utilities and platforms.",
       fa: "محصولات دیجیتال، اپلیکیشن‌های دسکتاپ و وب، ابزارها و پلتفرم‌ها.",
     },
-    color: DIVISION_ACCENTS.apps,
+    color: DIVISION_PALETTES.apps.primary,
     pattern: 0,
+    logo: "/brand/blxnkl1-apps.webp",
+    palette: "apps",
   },
   {
     id: "labs",
@@ -175,8 +237,10 @@ const divisionItems: DeckItem[] = [
       en: "Experimental technologies, advanced computing, AI and research-driven projects.",
       fa: "فناوری‌های آزمایشی، محاسبات پیشرفته، هوش مصنوعی و پروژه‌های پژوهش‌محور.",
     },
-    color: DIVISION_ACCENTS.labs,
+    color: DIVISION_PALETTES.labs.primary,
     pattern: 1,
+    logo: "/brand/blxnkl1-labs.webp",
+    palette: "labs",
   },
   {
     id: "games",
@@ -186,8 +250,10 @@ const divisionItems: DeckItem[] = [
       en: "Original games, interactive worlds and experimental gameplay concepts.",
       fa: "بازی‌های نوآورانه، دنیاهای تعاملی و مفاهیم گیم‌پلی آزمایشی.",
     },
-    color: DIVISION_ACCENTS.games,
+    color: DIVISION_PALETTES.games.primary,
     pattern: 2,
+    logo: "/brand/blxnkl1-games.webp",
+    palette: "games",
   },
   {
     id: "sec",
@@ -197,8 +263,10 @@ const divisionItems: DeckItem[] = [
       en: "Cybersecurity, security research, privacy and secure systems.",
       fa: "امنیت سایبری، پژوهش امنیتی، حریم خصوصی و سیستم‌های امن.",
     },
-    color: DIVISION_ACCENTS.sec,
+    color: DIVISION_PALETTES.sec.primary,
     pattern: 3,
+    logo: "/brand/blxnkl1-sec.webp",
+    palette: "sec",
   },
 ];
 
@@ -325,7 +393,6 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "blxnkl1, Blank the First, is an independent technology group building original apps, research, games and security technology.",
         fa: "blxnkl1، بلنک، گروه فناوری مستقلی است که اپلیکیشن، پژوهش، بازی و فناوری امنیتی اصیل می‌سازد.",
       },
-      scrollHint: { en: "Scroll to begin", fa: "برای شروع پایین بروید" },
     },
     philosophy: {
       principles: [
@@ -400,7 +467,6 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
     },
     finale: {
       title: { en: "Start from blank. Build what comes next.", fa: "از خالی شروع کن. آنچه بعد می‌آید را بساز." },
-      copyright: { en: "© 2026 blxnkl1", fa: "© 2026 blxnkl1" },
     },
     menu: {
       footer: {
@@ -426,8 +492,6 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "The 3D scene could not start. The content below still works.",
         fa: "صحنهٔ سه‌بعدی آغاز نشد. محتوای پایین همچنان در دسترس است.",
       },
-      transitionNext: { en: "Continue to next section", fa: "ادامه به بخش بعدی" },
-      transitionPrev: { en: "Return to previous section", fa: "بازگشت به بخش قبلی" },
     },
   },
   fa: {
@@ -440,7 +504,6 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "blxnkl1, Blank the First, is an independent technology group building original apps, research, games and security technology.",
         fa: "blxnkl1، بلنک، گروه فناوری مستقلی است که اپلیکیشن، پژوهش، بازی و فناوری امنیتی اصیل می‌سازد.",
       },
-      scrollHint: { en: "Scroll to begin", fa: "برای شروع پایین بروید" },
     },
     philosophy: {
       principles: [
@@ -515,7 +578,6 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
     },
     finale: {
       title: { en: "Start from blank. Build what comes next.", fa: "از خالی شروع کن. آنچه بعد می‌آید را بساز." },
-      copyright: { en: "© 2026 blxnkl1", fa: "© 2026 blxnkl1" },
     },
     menu: {
       footer: {
@@ -541,8 +603,6 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "The 3D scene could not start. The content below still works.",
         fa: "صحنهٔ سه‌بعدی آغاز نشد. محتوای پایین همچنان در دسترس است.",
       },
-      transitionNext: { en: "Continue to next section", fa: "ادامه به بخش بعدی" },
-      transitionPrev: { en: "Return to previous section", fa: "بازگشت به بخش قبلی" },
     },
   },
 };

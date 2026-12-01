@@ -28,7 +28,7 @@ export default function PersianRootLayout({ children }: { children: ReactNode })
       <head>
         <ThemeScript />
       </head>
-      <body>
+      <body id="top">
         <script type="application/ld+json" suppressHydrationWarning dangerouslySetInnerHTML={{ __html: jsonLd }} />
         <SiteChrome locale="fa" dict={dict}>
           {children}

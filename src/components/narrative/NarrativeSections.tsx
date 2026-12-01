@@ -1,13 +1,19 @@
 import { Fragment, type CSSProperties } from "react";
 import type { DeckItem, NarrativeContent } from "@/content/narrative";
-import { DIVISION_ACCENTS_LIGHT } from "@/content/narrative";
+import { DIVISION_ACCENTS, DIVISION_ACCENTS_LIGHT, DIVISION_PALETTES } from "@/content/narrative";
 import type { Locale } from "@/i18n/config";
 
 const LIGHT_ACCENTS: Record<string, string> = {
-  "#42E69A": DIVISION_ACCENTS_LIGHT.apps,
-  "#3D8BFF": DIVISION_ACCENTS_LIGHT.labs,
-  "#9B6CFF": DIVISION_ACCENTS_LIGHT.games,
-  "#FFA21F": DIVISION_ACCENTS_LIGHT.sec,
+  // Project cards keep the approved brand accents.
+  [DIVISION_ACCENTS.apps]: DIVISION_ACCENTS_LIGHT.apps,
+  [DIVISION_ACCENTS.labs]: DIVISION_ACCENTS_LIGHT.labs,
+  [DIVISION_ACCENTS.games]: DIVISION_ACCENTS_LIGHT.games,
+  [DIVISION_ACCENTS.sec]: DIVISION_ACCENTS_LIGHT.sec,
+  // Division cards use the palette sampled from their logo artwork.
+  [DIVISION_PALETTES.apps.primary]: DIVISION_PALETTES.apps.primaryLight,
+  [DIVISION_PALETTES.labs.primary]: DIVISION_PALETTES.labs.primaryLight,
+  [DIVISION_PALETTES.games.primary]: DIVISION_PALETTES.games.primaryLight,
+  [DIVISION_PALETTES.sec.primary]: DIVISION_PALETTES.sec.primaryLight,
 };
 
 function itemAccent(item: DeckItem, theme: "dark" | "light"): string {
@@ -59,7 +65,11 @@ function DeckStage({
   const deck = id === "divisions" ? content.divisions : content.projects;
 
   return (
-    <div className="narrative-stage" style={{ ["--n-accent" as string]: accent } as CSSProperties}>
+    <div
+      className="narrative-stage"
+      data-narrative-stage=""
+      style={{ ["--n-accent" as string]: accent } as CSSProperties}
+    >
       <h2 ref={titleRef as React.RefObject<HTMLHeadingElement>} className="narrative-deck-title">
         {deck.titleLines[locale].map((line) => (
           <span key={line} className="narrative-deck-line">
@@ -141,13 +151,10 @@ export default function NarrativeSections({
             {intro.description[locale]}
           </p>
         </div>
-        <div className="narrative-cue" data-reveal style={{ ["--i" as string]: 2 }}>
-          {intro.scrollHint[locale]}
-        </div>
       </section>
 
       <section id="philosophy" className="narrative-section narrative-pin narrative-philosophy" style={{ height: "420svh" }}>
-        <div className="narrative-stage">
+        <div className="narrative-stage" data-narrative-stage="">
           <div className="narrative-philosophy-inner">
             <div className="narrative-rail" aria-hidden="true">
               <i ref={philosophyRailRef as React.RefObject<HTMLElement>} />
@@ -250,18 +257,9 @@ export default function NarrativeSections({
       </section>
 
       <section id="finale" className="narrative-section narrative-pin" style={{ height: "230svh" }}>
-        <div className="narrative-stage">
+        <div className="narrative-stage" data-narrative-stage="">
           <div ref={finaleInnerRef as React.RefObject<HTMLDivElement>} className="narrative-finale-inner">
             <h2>{finale.title[locale]}</h2>
-            <ul className="narrative-finale-links">
-              {divisions.items.map((division) => (
-                <li key={division.id} style={{ ["--n-accent" as string]: itemAccent(division, theme) } as CSSProperties}>
-                  <span aria-hidden="true" />
-                  {division.name}
-                </li>
-              ))}
-            </ul>
-            <small>{finale.copyright[locale]}</small>
           </div>
         </div>
       </section>

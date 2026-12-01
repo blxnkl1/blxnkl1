@@ -258,13 +258,10 @@ export const fa: Dictionary = {
   footer: {
     blurb:
       "گروه فناوری مستقل. نرم‌افزار، پژوهش، بازی و محصولات امنیتی که blxnkl1 می‌سازد و مالکشان است.",
-    divisionsTitle: "بخش‌ها",
-    exploreTitle: "کاوش",
-    connectTitle: "ارتباط",
-    contactNote: "برای پرسش‌های عمومی، در مخزن کد ما یک ایشو باز کنید.",
-    rights: "© {year} blxnkl1 — بلنک. همهٔ حقوق محفوظ است.",
-    languageLabel: "زبان",
-    themeLabel: "حالت نمایش",
+    connectTitle: "با ما در ارتباط باشید",
+    emailLabel: "ایمیل",
+    backToTop: "بازگشت به بالا",
+    rights: "© {year} blxnkl1. همهٔ حقوق محفوظ است.",
   },
   notFound: {
     title: "این صفحه خالی است.",

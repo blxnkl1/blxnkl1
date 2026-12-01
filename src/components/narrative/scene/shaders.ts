@@ -46,70 +46,100 @@ float snoise(vec3 v){
 `;
 
 /**
- * Cinematic hourglass transition (additive; reuses the same particle buffer).
- * `uTransition` is the SINGLE authoritative scroll progress (0..1); hourglass
- * formation + directional `flow` are derived from it (+ `uDirection`);
- * `uAspect` adapts to portrait; `uQuality` simplifies on weak hardware.
+ * Cinematic particle DATA FLOW (additive; reuses the same particle buffer).
  *
- * Shape (refinement of the previous sharp two-cone form): NO sharp triangular
- * silhouette, NO pointed tips; smooth curved bodies (smoothstep widening); a
- * short smooth rounded tube-like throat (constant radius + short length) not a
- * pinched vertex; gradual upper-body -> central-channel -> lower-body blend;
- * soft rounded rims; continuous particle distribution. flow is SIGNED:
- * +down / -up through the same smooth channel (bidirectional). Constants mirror
- * src/components/narrative/transition/hourglass.ts.
+ * `uTransition` is the SINGLE authoritative scroll progress (0..1): convergence,
+ * the directional flow through the channel, and dispersion are all derived from
+ * it (+ `uDirection`); `uAspect` adapts the width; `uQuality` simplifies the
+ * motion on weak hardware; `uReducedMotion` keeps it subtle.
+ *
+ * The formation is one CONTINUOUS ORGANIC CURRENT — no silhouette at all:
+ *  - a coherent central current that expands smoothly at its entry and exit
+ *    (wider upper and lower regions, C1 shoulders, no bulbs, no waist pinch);
+ *  - asymmetric expansion + irregular silhouette + breathing width = organic;
+ *  - lengthwise slot cycling per particle (signed by direction) so particles
+ *    visibly TRAVEL along the channel instead of posing in a shape;
+ *  - per-particle velocity variation → natural density shear;
+ *  - a time-keyed creep keeps the current moving while the scroll progress
+ *    plateaus (scroll stays the dominant driver of the travel);
+ *  - volumetric radial offset with depth + subtle lateral turbulence;
+ *  - open, alpha-faded ends → the current enters/exits the frame smoothly and
+ *    the flow wrap seam is never visible (ends are never closed into caps).
+ * Full strength in the middle of the transition; converges from, and disperses
+ * back into, the untouched page-wide Galaxy distribution (the caller mixes).
+ * Returns vec4(xyz, endFade). Constants mirror
+ * src/components/narrative/transition/flowStream.ts.
  */
-export const GALAXY_HOURGLASS = /* glsl */ `
-const float HG_HALF_HEIGHT = 2.40;
-const float HG_RIM = 1.55;
-const float HG_WAIST = 0.34;      // smooth cylindrical throat, not a point
-const float HG_THROAT = 0.20;     // short constant-radius channel (normalised)
-const float HG_RIM_EDGE = 0.90;   // body fully widened by here (room to round)
-const float HG_END_ROUND = 0.12;  // soft rounding at top/bottom rims
-const float HG_DEPTH = 0.22;
-const float HG_FLOW = 0.5;        // baseline recycle rate (matches HOURGLASS.flowRate)
+export const GALAXY_FLOW = /* glsl */ `
+const float FS_HALF_HEIGHT = 2.55;  // half-length of the channel (pre scaleY)
+const float FS_WIDTH_NECK = 0.50;   // half-width of the coherent central current
+const float FS_WIDTH_END = 0.94;    // half-width where the current opens at an end
+const float FS_END_BLEND = 0.40;    // length fraction over which the opening eases in
+const float FS_WIDTH_VAR = 0.12;    // organic width variation along the flow
+const float FS_SWAY = 0.15;         // centreline lateral sway
+const float FS_TURB = 0.11;         // lateral turbulence
+const float FS_DEPTH = 0.62;        // volumetric depth spread
+const float FS_PLANE_Z = -1.30;     // depth plane of the channel
+const float FS_FADE = 0.10;         // faded fraction at each (open) end
+const float FS_FLOW = 1.0;          // recycles across one full transition
+const float FS_CREEP = 0.06;        // slow continuous travel onset per second
 
-float hgHash(float x){ return fract(sin(x) * 43758.5453); }
+float fsHash(float x){ return fract(sin(x) * 43758.5453); }
 
-float hgSmooth(float e0, float e1, float x){
+float fsSmooth(float e0, float e1, float x){
   float t = clamp((x - e0) / max(e1 - e0, 1e-5), 0.0, 1.0);
   return t * t * (3.0 - 2.0 * t);
 }
 
-// smooth body radius for normalised height a=|y|/halfHeight in [0,1]; not a cone
-float hgRadius(float a){
-  float t = hgSmooth(HG_THROAT, HG_RIM_EDGE, a);
-  float body = HG_WAIST + (HG_RIM - HG_WAIST) * t;
-  float endRound = 1.0 - HG_END_ROUND * hgSmooth(HG_RIM_EDGE, 1.0, a);
-  return body * endRound;
-}
+// continuous vertical current: coherent middle, smoothly expanded entry/exit,
+// swaying centreline, open faded ends. No radius profile keyed on |y| and no
+// hard shoulders, so no hourglass / dumbbell silhouette can form.
+vec4 flowTarget(float ph, float flow, float dir, float aspect, float scale, float scaleY, float time, float motion){
+  float rSlot = fsHash(ph * 12.9898 + 78.233);      // position along the flow
+  float rRadial = fsHash(ph * 78.233 + 3.14159);     // radial distribution
+  float rAngle = fsHash(ph * 39.425 + 1.713);        // angle in the cross-section
+  float rJitter = fsHash(ph * 11.834 + 9.271);       // slot jitter
+  float rSpeed = fsHash(ph * 7.117 + 4.937);         // per-particle velocity
+  float rDepth = fsHash(ph * 5.123 + 2.719);         // depth/motion phase
 
-vec3 hourglassTarget(float ph, float flow, float aspect, float scale, float scaleY){
-  float rnd1 = hgHash(ph * 12.9898 + 78.233);
-  float rnd2 = hgHash(ph * 78.233 + 3.14159 + 11.135);
-  float rnd3 = hgHash(ph * 39.425 + 1.713 + 2.0);
-  float rnd4 = hgHash(ph * 11.834 + 9.271 + 4.0);
+  float span = FS_HALF_HEIGHT * 2.0;
+  // SIGNED travel along the channel (+ down / − up): scroll progress dominates,
+  // a slow creep keeps the current alive while the progress plateaus.
+  // Per-particle velocity variation shears the stream instead of moving it as
+  // one rigid block.
+  float travel = flow * (0.78 + 0.44 * rSpeed) + dir * time * FS_CREEP * motion;
+  float v = fract(rSlot + travel + rJitter * 0.04);
+  float y = (0.5 - v) * span * scaleY;
 
-  float span = HG_HALF_HEIGHT * 2.0;
-  // SIGNED flow: +down / -up through the same smooth cylindrical waist
-  float v = fract(rnd1 + flow * HG_FLOW + rnd4 * 0.04);
-  float yUnit = 0.5 - v;
-  // VERTICAL extent uses independent scaleY; horizontal width uses scale.
-  // Increasing height never widens the central waist; NOT a uniform scale.
-  float y = yUnit * span * scaleY;
+  // ---- organic radial profile ------------------------------------------
+  // u = 0 at an end, 1 once fully inside: the expansion is a C1-smooth shoulder
+  // over the outer ~third, so entry and exit open gently into the current
+  // instead of meeting it at a hard edge.
+  float u = clamp(min(v, 1.0 - v) / FS_END_BLEND, 0.0, 1.0);
+  float shoulder = 1.0 - u * u * (3.0 - 2.0 * u);
+  // asymmetry: the upper region opens a little wider than the lower one
+  float asym = mix(1.06, 0.96, step(0.5, v));
+  // irregular silhouette + slow breathing = organic, never a primitive
+  float organic = 1.0 + FS_WIDTH_VAR * (0.62 * sin(v * 6.28318 + 1.2) + 0.38 * sin(v * 12.56636 + 0.45))
+                + 0.045 * sin(time * 0.55 + v * 3.2) * motion;
+  float width = mix(FS_WIDTH_NECK, FS_WIDTH_END * asym, shoulder) * organic * scale;
 
-  float a = abs(yUnit) * 2.0;
-  float width = hgRadius(a) * scale;
+  // the ends are OPEN: they fade out instead of closing into rounded caps
+  float fade = fsSmooth(0.0, FS_FADE, v) * fsSmooth(0.0, FS_FADE, 1.0 - v);
 
-  float angle = rnd3 * 6.28318;
-  float radius = sqrt(rnd2) * width;
-  float x = cos(angle) * radius;
-  float z = sin(angle) * radius * HG_DEPTH + (hgHash(ph * 5.123 + 9.0) - 0.5) * 0.06 * scale;
+  // swaying centreline: a travelling wave, so the current snakes as it flows
+  float centre = (sin(v * 3.0 + 1.1 - time * 0.30 * motion)
+                + 0.34 * sin(v * 6.7 + 0.4 + time * 0.20 * motion)) * FS_SWAY * scale;
 
-  // portrait narrowing + horizontal fit (horizontal only)
-  float portrait = step(aspect, 1.0);
-  x *= mix(1.0, 0.62 + aspect * 0.3, portrait);
-  return vec3(x, y, z);
+  float angle = rAngle * 6.28318;
+  float radius = sqrt(rRadial) * width * (0.88 + 0.20 * rJitter); // soft-edged disc
+  float x = centre + cos(angle) * radius
+          + sin(time * 0.80 + v * 7.0 + rDepth * 6.28318) * FS_TURB * motion * scale * (0.55 + 0.65 * rSpeed);
+  float z = FS_PLANE_Z + sin(angle) * radius * FS_DEPTH + (rDepth - 0.5) * 0.42;
+
+  // portrait guard (the main width adaptation is uStreamScale)
+  x *= mix(1.0, 0.92, step(aspect, 1.0));
+  return vec4(x, y, z, fade);
 }
 `;
 
@@ -121,59 +151,69 @@ uniform float uTime;
 uniform float uPixelRatio;
 uniform float uDrift;
 
-// cinematic hourglass transition — SINGLE authoritative progress value.
+// cinematic particle data flow — SINGLE authoritative progress value.
 // uTransition = normalized scroll progress p in [0,1] (0 start .. 1 destination);
 // everything else is derived from it. p = 0 outside active transitions.
 uniform float uTransition;      // 0..1 scroll progress (authoritative)
-uniform float uDirection;       // +1 down / -1 up through the waist
-uniform float uReducedMotion;   // 1 = no hourglass morph (reduced motion)
+uniform float uDirection;       // +1 flow down / -1 flow up
+uniform float uReducedMotion;   // 1 = subtle motion (reduced motion)
 uniform float uAspect;          // viewport width/height
-uniform float uHourglassScale;  // horizontal scale
-uniform float uHourglassScaleY; // vertical scale (independent; taller)
+uniform float uStreamScale;     // horizontal channel scale
+uniform float uStreamScaleY;    // vertical channel scale (independent)
 uniform float uQuality;         // 0..1 shader simplification
 uniform float uDriftScale;      // secondary-drift multiplier
 uniform float uSecondary;       // secondary effects on/off
 
 varying float vTwinkle;
+varying float vFade;
+varying float vFlow;
 
-${GALAXY_HOURGLASS}
+${GALAXY_FLOW}
 
 // phase distribution keyed on actual scroll progress p (not elapsed time)
 const float P_CONVERGE_END = 0.3;
 const float P_FLOW_END = 0.7;
-const float HG_FLOW_TOTAL = 1.0;   // scroll-keyed recycles through the waist
-
-float hgSmoothP(float e0, float e1, float x){
-  float t = clamp((x - e0) / max(e1 - e0, 1e-5), 0.0, 1.0);
-  return t * t * (3.0 - 2.0 * t);
-}
+const float FS_FLOW_TOTAL = 1.0;   // scroll-keyed cycles across a transition
 
 void main(){
   vec3 p = position;
   float phase = aPhase * 6.28318;
 
   float tP = clamp(uTransition, 0.0, 1.0);
-  // hourglass formation: converge 0->0.3, hold 0.3..0.7, disperse 0.7->1.0
-  float hg = hgSmoothP(0.0, P_CONVERGE_END, tP) * (1.0 - hgSmoothP(P_FLOW_END, 1.0, tP));
-  float hourglass = uReducedMotion > 0.5 ? 0.0 : hg;
-  // directional flow through the smooth tube; signed by navigation direction
-  float flow = uReducedMotion > 0.5 ? 0.0 : uDirection * tP * HG_FLOW_TOTAL;
 
-  // organic drift is suppressed as the hourglass forms + on weak hardware
-  float drift = uDrift * (1.0 - hourglass) * mix(1.0, uQuality, hourglass) * uDriftScale;
+  // Per-particle STAGGER: particles join the current and leave it at different
+  // moments, so convergence/dispersion are organic instead of one hard snap.
+  // Fully formed for every particle in [0.3, 0.7]; identity at p = 0 and p = 1.
+  float stagger = fsHash(phase * 4.173 + 1.0);
+  float wIn = fsSmooth(stagger * 0.22, P_CONVERGE_END, tP);
+  float wOut = 1.0 - fsSmooth(P_FLOW_END, 1.0 - stagger * 0.2, tP);
+  float streamBlend = wIn * wOut;
+
+  // direction-aware travel (signed) + a quieter variant for reduced motion
+  float motion = mix(1.0, 0.25, uReducedMotion);
+  float flow = uDirection * tP * FS_FLOW_TOTAL * mix(1.0, 0.45, uReducedMotion);
+
+  // ambient drift is suppressed while the current carries the particles
+  float drift = uDrift * (1.0 - streamBlend) * mix(1.0, uQuality, streamBlend) * uDriftScale;
   p.x += sin(uTime * 0.10 + phase) * drift;
   p.y += cos(uTime * 0.08 + phase * 1.7) * drift;
   p.z += sin(uTime * 0.06 + phase * 2.3) * drift * 0.5;
 
-  if (hourglass > 0.0001) {
-    vec3 hgv = hourglassTarget(phase, flow, uAspect, uHourglassScale, uHourglassScaleY);
-    p = mix(p, hgv, hourglass);
+  float fade = 1.0;
+  if (streamBlend > 0.0001) {
+    vec4 target = flowTarget(phase, flow, uDirection, uAspect, uStreamScale, uStreamScaleY, uTime, motion);
+    // the SAME blend drives convergence (towards the flow) and dispersion (back
+    // into the untouched Galaxy distribution) — one continuous movement.
+    p = mix(p, target.xyz, streamBlend);
+    fade = mix(1.0, target.w, streamBlend);
   }
 
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vTwinkle = mix(0.5, 0.5 + 0.5 * sin(uTime * (0.35 + aSize * 0.45) + phase), uSecondary);
-  // keep size stable inside the formation
-  float sizeBoost = mix(1.0, 1.12, hourglass);
+  vFade = fade;
+  vFlow = streamBlend;
+  // keep size stable inside the current
+  float sizeBoost = mix(1.0, 1.04, streamBlend);
   gl_PointSize = aSize * uPixelRatio * sizeBoost * (30.0 / max(-mv.z, 2.0));
   gl_Position = projectionMatrix * mv;
 }
@@ -186,6 +226,8 @@ uniform float uOpacity;
 uniform float uLight;
 
 varying float vTwinkle;
+varying float vFade;
+varying float vFlow;
 
 void main(){
   float d = length(gl_PointCoord - 0.5);
@@ -194,7 +236,10 @@ void main(){
   float sparkle = mix(0.68, 1.0, step(0.94, vTwinkle));
   vec3 colour = mix(uColorA, uColorB, step(0.985, vTwinkle));
   float brightness = 0.30 + 0.70 * vTwinkle;
-  gl_FragColor = vec4(colour, a * a * uOpacity * sparkle * brightness * (uLight > 0.5 ? 0.72 : 1.0));
+  // vFlow lifts particles carried by the current a touch (readability of the
+  // motion), vFade only dims the open ends (hides the flow wrap seam)
+  float flowGain = 1.0 + 0.22 * vFlow;
+  gl_FragColor = vec4(colour, a * a * uOpacity * sparkle * brightness * flowGain * vFade * (uLight > 0.5 ? 0.72 : 1.0));
 }
 `;
 
@@ -214,7 +259,12 @@ uniform float uActive;
 uniform float uOpacity;
 uniform float uLight;
 uniform float uDim;
+uniform float uPalette;
 uniform vec3 uColor;
+uniform vec3 uColorB;
+uniform vec3 uTint;
+uniform vec3 uLightTint;
+uniform vec3 uEdge;
 uniform sampler2D uLabel;
 
 varying vec2 vUv;
@@ -298,28 +348,53 @@ void main(){
   else if (uType < 6.5) pat = pTiles(p, t);
   else pat = pStreaks(p, t);
 
-  vec3 darkBase = mix(vec3(0.025, 0.045, 0.035), vec3(0.105, 0.15, 0.12), vUv.y);
-  vec3 lightBase = mix(vec3(0.92, 0.96, 0.93), vec3(0.78, 0.88, 0.82), vUv.y);
+  // Division cards take their canvas tint from the logo palette; project
+  // cards keep the original neutral-glass base untouched.
+  vec3 legacyDark = mix(vec3(0.025, 0.045, 0.035), vec3(0.105, 0.15, 0.12), vUv.y);
+  vec3 legacyLight = mix(vec3(0.92, 0.96, 0.93), vec3(0.78, 0.88, 0.82), vUv.y);
+  vec3 paletteDark = mix(uTint * 1.15, mix(uTint, uColorB, 0.28) * 1.6, vUv.y);
+  vec3 paletteLight = mix(mix(vec3(0.94), uLightTint, 0.5), mix(vec3(0.80), uLightTint, 0.5), vUv.y);
+  vec3 darkBase = mix(legacyDark, paletteDark, uPalette);
+  vec3 lightBase = mix(legacyLight, paletteLight, uPalette);
   vec3 base = mix(darkBase, lightBase, uLight);
 
   float rg = exp(-length(p - vec2(-0.18, 0.2)) * 2.4);
   float glassBand = pow(max(0.0, 1.0 - abs(vUv.x * 0.82 + vUv.y * 0.34 - 0.58)), 9.0);
   float reflection = pow(max(0.0, 1.0 - abs(vUv.x * 0.9 - vUv.y * 0.28 - 0.08)), 18.0);
 
+  vec3 patColour = mix(uColor, mix(uColor, uColorB, 0.2 + 0.25 * pat), uPalette);
+  vec3 glowColour = mix(uColor, mix(uColor, uColorB, 0.3), uPalette);
+  vec3 glassColour = mix(
+    mix(vec3(0.52, 0.82, 0.68), vec3(1.0), uLight),
+    mix(uEdge, uColor, mix(0.25, 0.5, uLight)),
+    uPalette
+  );
+  vec3 reflectionColour = mix(
+    mix(vec3(0.8, 1.0, 0.9), vec3(0.4, 0.55, 0.48), uLight),
+    mix(uEdge, uColorB, mix(0.1, 0.6, uLight)),
+    uPalette
+  );
+  vec3 edgeColour = mix(uColor, mix(uColor, uEdge, 0.45), uPalette);
+  vec3 innerEdgeColour = mix(
+    mix(vec3(0.62, 0.95, 0.78), vec3(0.3, 0.5, 0.4), uLight),
+    mix(uEdge, uColorB, 0.35),
+    uPalette
+  );
+
   vec3 col = base;
-  col += uColor * rg * mix(0.2, 0.14, uLight);
-  col += uColor * pat * mix(0.19 + 0.43 * rg, 0.34 + 0.4 * rg, uLight);
-  col += mix(vec3(0.52, 0.82, 0.68), vec3(1.0), uLight) * glassBand * mix(0.12, 0.24, uLight);
-  col += mix(vec3(0.8, 1.0, 0.9), vec3(0.4, 0.55, 0.48), uLight) * reflection * 0.2;
+  col += glowColour * rg * mix(0.2, 0.14, uLight);
+  col += patColour * pat * mix(0.19 + 0.43 * rg, 0.34 + 0.4 * rg, uLight);
+  col += glassColour * glassBand * mix(0.12, 0.24, uLight);
+  col += reflectionColour * reflection * 0.2;
   col = mix(col, base * mix(0.6, 0.92, uLight), (1.0 - smoothstep(0.0, 0.35, vUv.y)) * 0.7);
 
   vec4 label = texture2D(uLabel, vUv);
   col = mix(col, label.rgb, label.a);
 
   float edge = 1.0 - smoothstep(0.0, 0.006, abs(d + 0.003));
-  col += uColor * edge * 0.8;
+  col += edgeColour * edge * mix(0.8, 0.85, uPalette);
   float innerEdge = 1.0 - smoothstep(0.0, 0.012, abs(d + 0.018));
-  col += mix(vec3(0.62, 0.95, 0.78), vec3(0.3, 0.5, 0.4), uLight) * innerEdge * 0.12;
+  col += innerEdgeColour * innerEdge * mix(0.12, 0.11, uPalette);
 
   col *= mix(uDim, 1.0, uActive);
 

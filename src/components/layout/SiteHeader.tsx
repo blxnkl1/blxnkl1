@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import BrandMark from "@/components/brand/BrandMark";
+import Image from "next/image";
 import ThemeToggle from "@/components/layout/ThemeToggle";
 import LocaleSwitch from "@/components/layout/LocaleSwitch";
 import { divisions } from "@/content/divisions";
@@ -86,7 +86,7 @@ export default function SiteHeader({ locale, dict, githubUrl }: SiteHeaderProps)
           className="flex items-center gap-3 text-fg"
           aria-label={`${dict.meta.siteName} — ${dict.nav.home}`}
         >
-          <BrandMark className="h-7 w-7 text-primary" glow />
+          <Image src="/brand/blxnkl1.webp" alt="" width={256} height={256} priority className="brand-logo h-7 w-7 object-contain" />
           <span className="flex flex-col leading-none">
             <span className="text-[1.05rem] font-semibold tracking-[-0.02em]">blxnkl1</span>
             <span className="mt-1 font-mono text-[8.5px] uppercase tracking-[0.28em] text-faint">

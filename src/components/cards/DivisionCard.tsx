@@ -1,5 +1,5 @@
 import Link from "next/link";
-import BrandMark from "@/components/brand/BrandMark";
+import Image from "next/image";
 import type { Division } from "@/content/types";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { localeHref, type Locale } from "@/i18n/config";
@@ -22,7 +22,13 @@ export default function DivisionCard({ division, locale, dict }: DivisionCardPro
     >
       <div className="flex items-start justify-between">
         <span className="mono-label">{division.index}</span>
-        <BrandMark className="h-6 w-6 text-[var(--accent-division)] opacity-60 transition-opacity group-hover:opacity-100" strokeWidth={7} />
+        <Image
+          src={`/brand/blxnkl1-${division.id}.webp`}
+          alt=""
+          width={256}
+          height={256}
+          className="division-logo h-6 w-6 shrink-0 object-contain opacity-80 transition-opacity group-hover:opacity-100"
+        />
       </div>
 
       <div className="mt-8">

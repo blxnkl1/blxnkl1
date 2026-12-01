@@ -2,9 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /**
-   * The site is deployed as a static export to GitHub Pages (see
-   * .github/workflows/deploy.yml). Every route must be prerenderable at build
-   * time — do not add server features (API routes, middleware, ISR).
+   * The site is deployed as a static export (output directory `out/`, servable
+   * by any static host, e.g. Cloudflare Pages; see .github/workflows/deploy.yml
+   * for the existing GitHub Pages path). Every route must be prerenderable at
+   * build time — do not add server features (API routes, middleware, ISR).
    */
   output: "export",
   images: {

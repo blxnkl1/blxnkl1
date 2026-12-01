@@ -34,6 +34,7 @@
   --secondary: #a2ffd0;
   --accent: #0dbb70;
   --danger: #ff8f8f;
+  --social: #55e6b7;
 
   --div-apps: #42e69a;
   --div-labs: #3d8bff;
@@ -134,6 +135,7 @@
   --secondary: #063b27;
   --accent: #0dbb70;
   --danger: #b42318;
+  --social: #087a49;
 
   --div-apps: #0f7a55;
   --div-labs: #2456c7;
@@ -204,6 +206,16 @@
   --n-loader-grid: rgba(6, 59, 39, 0.14);
   --n-loader-num: #087a49;
   --n-loader-text: #42594e;
+}
+
+/* The supplied logo art is mint-on-black. Light theme deepens it so it stays
+   legible without changing the mark itself. */
+[data-theme="light"] .brand-logo {
+  filter: brightness(0.5) saturate(1.1);
+}
+
+[data-theme="light"] .division-logo {
+  filter: brightness(0.78) saturate(1.15);
 }
 
 /* ---------------------------------------------------------------------------
@@ -794,6 +806,26 @@
   block-size: 100%;
 }
 
+/* The fixed scene belongs to the scroll story. Once the footer owns the page,
+   release it so the finale mark and terrain cannot linger over the footer. */
+.narrative-canvas {
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.narrative-root.is-footer .narrative-canvas {
+  opacity: 0;
+}
+
+.narrative-root.is-reduced .narrative-canvas {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narrative-canvas {
+    transition: none;
+  }
+}
+
 html.narrative-glitch .narrative-canvas {
   animation: narrative-glitch 0.32s steps(1, end);
 }
@@ -921,25 +953,6 @@ html.narrative-glitch .narrative-canvas {
   color: var(--n-muted);
   font-size: clamp(1rem, 0.95rem + 0.25vw, 1.15rem);
   line-height: 1.55;
-}
-
-.narrative-cue {
-  position: absolute;
-  inset-inline-end: var(--n-pad);
-  inset-block-end: calc(var(--n-pad) * 2.8);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  color: var(--n-muted);
-  font-size: 0.95rem;
-}
-
-.narrative-cue::after {
-  content: "";
-  inline-size: 3rem;
-  block-size: 1px;
-  background: var(--n-mint);
 }
 
 [data-reveal] {
@@ -1371,6 +1384,8 @@ html.narrative-glitch .narrative-canvas {
   inset-block-end: calc(var(--n-pad) * 2.8);
   z-index: 2;
   opacity: 0;
+  /* Scroll drives arrival; this softens the hand-off when the footer enters. */
+  transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .narrative-finale-inner h2 {
@@ -1380,35 +1395,6 @@ html.narrative-glitch .narrative-canvas {
   letter-spacing: -0.045em;
   line-height: 0.95;
   text-wrap: balance;
-}
-
-.narrative-finale-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.6rem;
-  margin-block-start: 1.6rem;
-  color: var(--n-muted);
-  list-style: none;
-}
-
-.narrative-finale-links li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.narrative-finale-links li span {
-  inline-size: 0.5rem;
-  block-size: 0.5rem;
-  border-radius: 50%;
-  background: var(--n-accent, var(--n-mint));
-}
-
-.narrative-finale-inner small {
-  display: block;
-  margin-block-start: 1.2rem;
-  color: var(--n-muted);
-  opacity: 0.7;
 }
 
 /* Header ------------------------------------------------------------------ */
@@ -1674,6 +1660,22 @@ html.narrative-glitch .narrative-canvas {
   letter-spacing: 0.18em;
 }
 
+/* Home footer ------------------------------------------------------------- */
+
+/* The footer is the last normal-flow block after the finale. Keep it in its own
+   stacking context above the fixed scene canvas (z-index 0) and the narrative
+   main (z-index 1) so no decorative layer can ever cover it. The extra bottom
+   padding gives the endpoint its own breathing room once the narrative chrome
+   has been released. */
+.narrative-home-footer {
+  position: relative;
+  z-index: 2;
+}
+
+.narrative-home-footer > footer {
+  padding-block-end: clamp(4rem, 8vw, 7rem);
+}
+
 /* Dock -------------------------------------------------------------------- */
 
 .narrative-dock {
@@ -1691,6 +1693,30 @@ html.narrative-glitch .narrative-canvas {
 
 .narrative-dock > * {
   pointer-events: auto;
+}
+
+/* The dock belongs to the narrative, not the footer. Once the footer enters
+   the viewport it fades out instead of sitting on top of the final section. */
+.narrative-dock {
+  transition:
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.narrative-dock.is-released {
+  opacity: 0;
+  transform: translateY(0.75rem);
+  pointer-events: none;
+}
+
+.narrative-root.is-reduced .narrative-dock {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narrative-dock {
+    transition: none;
+  }
 }
 
 .narrative-chapter {
@@ -1868,6 +1894,16 @@ html.narrative-glitch .narrative-canvas {
   animation: none;
 }
 
+.narrative-root.is-reduced .narrative-finale-inner {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narrative-finale-inner {
+    transition: none;
+  }
+}
+
 /* Keep the menu fade but drop the vertical travel. */
 .narrative-root.is-reduced .narrative-menu {
   transition-delay: 0s;
@@ -1910,7 +1946,6 @@ html.narrative-glitch .narrative-canvas {
 }
 
 :lang(fa) .narrative-hero-copy,
-:lang(fa) .narrative-cue,
 :lang(fa) .narrative-caption,
 :lang(fa) .narrative-principle p,
 :lang(fa) .narrative-panel-card p:not(.narrative-panel-meta),
@@ -2062,10 +2097,8 @@ html.narrative-glitch .narrative-canvas {
 
 @media (max-height: 520px) {
   .narrative-hero-copy,
-  .narrative-cue,
   .narrative-caption p,
-  .narrative-principle.is-on p,
-  .narrative-finale-links {
+  .narrative-principle.is-on p {
     display: none;
   }
 
@@ -2078,155 +2111,3 @@ html.narrative-glitch .narrative-canvas {
     block-size: clamp(5rem, 18vh, 8rem);
   }
 }
-
-/* Cinematic hourglass section transitions ----------------------------------
-   Reusable transition slot between sections. No layout change (height 0).
-   Light + dark via narrative vars; reduced-motion renders static. */
-
-.narrative-transition {
-  /* Fixed overlay: the indicator is anchored to the viewport, not to a
-     zero-height slot in the document, so it stays visible for the whole
-     measured transition gate in BOTH directions. No layout change. */
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  pointer-events: none;
-}
-
-.narrative-transition-btn {
-  position: absolute;
-  inset-inline-start: 50%;
-  transform: translateX(-50%) translateY(0.4rem);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.7rem;
-  padding: 0.5rem 0.9rem;
-  border: 1px solid var(--n-glass-border);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--n-glass-bg) 70%, transparent);
-  -webkit-backdrop-filter: var(--n-glass-blur);
-  backdrop-filter: var(--n-glass-blur);
-  color: var(--n-muted);
-  font-family: inherit;
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1),
-    border-color 0.3s ease, color 0.3s ease;
-  /* comfortable touch target */
-  min-block-size: 44px;
-  min-inline-size: 44px;
-}
-
-/* Downward: above the dock at the bottom of the viewport. */
-.narrative-transition.is-down .narrative-transition-btn {
-  inset-block-end: calc(var(--n-pad) * 1.5 + 3.4rem);
-}
-
-/* Upward: below the header at the top of the viewport. */
-.narrative-transition.is-up .narrative-transition-btn {
-  inset-block-start: calc(var(--n-pad) * 1.8 + 2.6rem);
-  transform: translateX(-50%) translateY(-0.4rem);
-}
-
-.narrative-transition.is-visible .narrative-transition-btn {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(-50%) translateY(0);
-}
-
-.narrative-transition-btn:hover,
-.narrative-transition-btn:focus-visible {
-  color: var(--n-fg);
-  border-color: var(--n-mint);
-}
-
-.narrative-transition-btn:focus-visible {
-  outline: 2px solid var(--n-mint);
-  outline-offset: 3px;
-}
-
-/* minimal mouse / scroll icon */
-.narrative-transition-mouse {
-  position: relative;
-  inline-size: 16px;
-  block-size: 22px;
-  border: 1.5px solid currentColor;
-  border-radius: 9px;
-  display: inline-block;
-  flex: 0 0 auto;
-}
-
-.narrative-transition-wheel {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-start: 4px;
-  inline-size: 2px;
-  block-size: 4px;
-  border-radius: 1px;
-  background: var(--n-mint);
-  transform: translateX(-50%);
-  animation: narrative-transition-wheel 1.8s ease-in-out infinite;
-}
-
-.narrative-transition-arrow {
-  display: inline-flex;
-  color: var(--n-mint);
-  animation: narrative-transition-arrow 1.8s ease-in-out infinite;
-}
-
-/* Upward travel: flip the arrow and animate it toward the top. */
-.narrative-transition.is-up .narrative-transition-arrow svg {
-  transform: rotate(180deg);
-}
-
-.narrative-transition.is-up .narrative-transition-arrow {
-  animation-name: narrative-transition-arrow-up;
-}
-
-.narrative-transition-label {
-  display: inline-flex;
-  gap: 0.45rem;
-  align-items: center;
-}
-
-/* touch adaptation: hide mouse icon, keep arrow + comfortable target */
-
-@media (pointer: coarse) {
-  .narrative-transition-mouse { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .narrative-transition-wheel,
-  .narrative-transition-arrow { animation: none; }
-  .narrative-transition-btn { transition: none; }
-}
-
-.narrative-root.is-reduced .narrative-transition-wheel,
-.narrative-root.is-reduced .narrative-transition-arrow { animation: none; }
-
-/* during a transition, prevent accidental interactions / gesture conflicts */
-.narrative-root.is-cinematic-transition { touch-action: none; }
-.narrative-root.is-cinematic-transition .narrative-transition-btn { pointer-events: none; }
-
-@keyframes narrative-transition-wheel {
-  0%, 100% { opacity: 0.4; transform: translateX(-50%) translateY(0); }
-  50% { opacity: 1; transform: translateX(-50%) translateY(4px); }
-}
-
-@keyframes narrative-transition-arrow {
-  0%, 100% { opacity: 0.55; transform: translateY(0); }
-  50% { opacity: 1; transform: translateY(4px); }
-}
-
-@keyframes narrative-transition-arrow-up {
-  0%, 100% { opacity: 0.55; transform: translateY(0); }
-  50% { opacity: 1; transform: translateY(-4px); }
-}
-
-.narrative-transition.is-reduced .narrative-transition-btn { transition: none; }
-.narrative-root.is-reduced .narrative-transition-btn { transition: none; }
-.narrative-root.is-reduced .narrative-transition-btn { animation: none; }

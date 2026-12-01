@@ -8,6 +8,10 @@
 /out/
 /build
 
+# Generated / local-only directories
+/rsc/
+/graphify-out/
+
 # Secrets & Environment Variables
 .env
 .env.local

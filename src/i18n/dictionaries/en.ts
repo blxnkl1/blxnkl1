@@ -253,13 +253,10 @@ export const en = {
   footer: {
     blurb:
       "Independent technology group. Software, research, games, and security products built and owned by blxnkl1.",
-    divisionsTitle: "Divisions",
-    exploreTitle: "Explore",
-    connectTitle: "Connect",
-    contactNote: "For general enquiries, open an issue in the public repository.",
-    rights: "© {year} blxnkl1 — Blank the First. All rights reserved.",
-    languageLabel: "Language",
-    themeLabel: "Theme",
+    connectTitle: "Connect with us",
+    emailLabel: "Email",
+    backToTop: "Back to top",
+    rights: "© {year} blxnkl1. All rights reserved.",
   },
   notFound: {
     title: "This page is blank.",

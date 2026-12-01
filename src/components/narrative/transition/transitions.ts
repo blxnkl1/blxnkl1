@@ -3,9 +3,8 @@ import type { CinematicBoundary } from "./types";
 /**
  * Applicable cinematic boundaries — SINGLE SOURCE OF TRUTH.
  *
- * Only these boundaries get the cinematic hourglass transition AND the
- * transition indicator. The exact same list drives:
- *   - indicator rendering (`CinematicSectionTransition` / `NarrativeSections`),
+ * Only these boundaries get the cinematic particle data-flow transition. The
+ * exact same list drives:
  *   - scroll + touch gesture detection + trigger validation
  *     (`useCinematicSectionTransitions`),
  *   - particle animation (the transition controller is only ever started for a
@@ -16,7 +15,7 @@ import type { CinematicBoundary } from "./types";
  * Adding / removing an entry here enables / disables it everywhere at once; it
  * cannot diverge between indicator, gesture, particle, and navigation layers.
  * Section order and approved page structure are untouched; sections not listed
- * keep their normal scrolling, no indicator, and no cinematic transition.
+ * keep their normal scrolling and no cinematic transition.
  *
  * Homepage has 8 sections; cinematic transitions are enabled ONLY at:
  *   - Section 02 (Philosophy) → Section 03 (Divisions)
@@ -24,7 +23,7 @@ import type { CinematicBoundary } from "./types";
  *   - Section 04 (Projects)   → Section 05 (Research)
  * Every other boundary — including Section 01 ↔ 02, and EVERYTHING from
  * Section 05 (Research) onward (05 ↔ 06, 06 ↔ 07, 07 ↔ 08) — uses normal
- * scrolling with no indicator, no particle convergence, no cinematic state.
+ * scrolling with no particle convergence, no cinematic state.
  * The same rules apply when navigating upward.
  *
  * Per-boundary timing (`convergeMs` / `flowMs` / `disperseMs`) and a quality
