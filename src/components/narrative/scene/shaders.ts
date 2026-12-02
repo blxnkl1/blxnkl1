@@ -149,6 +149,7 @@ attribute float aPhase;
 
 uniform float uTime;
 uniform float uPixelRatio;
+uniform float uSizeScale;       // point-size compensation for reduced density
 uniform float uDrift;
 
 // cinematic particle data flow — SINGLE authoritative progress value.
@@ -214,7 +215,7 @@ void main(){
   vFlow = streamBlend;
   // keep size stable inside the current
   float sizeBoost = mix(1.0, 1.04, streamBlend);
-  gl_PointSize = aSize * uPixelRatio * sizeBoost * (30.0 / max(-mv.z, 2.0));
+  gl_PointSize = aSize * uPixelRatio * uSizeScale * sizeBoost * (30.0 / max(-mv.z, 2.0));
   gl_Position = projectionMatrix * mv;
 }
 `;

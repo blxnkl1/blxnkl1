@@ -7,6 +7,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { NarrativeProgressRef } from "../scroll";
 import type { CinematicTransitionState } from "../transition/types";
+import { AdaptiveDensity } from "@/lib/renderQuality";
 import { FrameRateSampler } from "../transition/quality";
 import { GALAXY_FRAGMENT, GALAXY_VERTEX } from "./shaders";
 
@@ -15,6 +16,8 @@ interface GalaxyProps {
   theme: "dark" | "light";
   reducedMotion: boolean;
   count: number;
+  /** Point-size compensation for a reduced particle density. */
+  sizeScale?: number;
   /** Cinematic particle data-flow transition state (kept separate from content). */
   transitionRef?: React.MutableRefObject<CinematicTransitionState>;
 }
@@ -67,9 +70,11 @@ function streamFromProgress(p: number): number {
   return clamp01(smoothstep01(0, 0.3, p) * (1 - smoothstep01(0.7, 1, p)));
 }
 
-export default function Galaxy({ progressRef, theme, reducedMotion, count, transitionRef }: GalaxyProps) {
+export default function Galaxy({ progressRef, theme, reducedMotion, count, sizeScale = 1, transitionRef }: GalaxyProps) {
   const pointsRef = useRef<THREE.Points>(null);
   const fpsRef = useRef(new FrameRateSampler(0.1));
+  /** Resting-state density, corrected from measured frame time (not mid-transition). */
+  const densityRef = useRef(new AdaptiveDensity());
 
   const { positions, sizes, phases } = useMemo(() => buildGalaxy(count), [count]);
 
@@ -89,6 +94,7 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
         uniforms: {
           uTime: { value: 0 },
           uPixelRatio: { value: 1 },
+          uSizeScale: { value: sizeScale },
           uDrift: { value: 0.06 },
           uColorA: { value: new THREE.Color("#42E69A") },
           uColorB: { value: new THREE.Color("#A2FFD0") },
@@ -112,7 +118,7 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
         depthTest: false,
         blending: THREE.AdditiveBlending,
       }),
-    [],
+    [sizeScale],
   );
 
   useEffect(() => {
@@ -160,6 +166,11 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
     const transitionProgress = active ? clamp01(tr?.progress ?? 0) : 0;
     // local stream blend (for resting suppression); shader derives its own
     const stream = active ? streamFromProgress(transitionProgress) : 0;
+    // Measured-density correction only while resting: a transition owns the
+    // frame budget and must never change density mid-flight.
+    if (!active && !reducedMotion) {
+      densityRef.current.sample(delta * 1000, performance.now());
+    }
     uniforms.uTransition.value = transitionProgress;
     uniforms.uDirection.value = tr?.direction ?? 1;
     uniforms.uReducedMotion.value = reducedTransition ? 1 : 0;
@@ -170,8 +181,10 @@ export default function Galaxy({ progressRef, theme, reducedMotion, count, trans
     uniforms.uDriftScale.value = tr ? tr.driftScale : 1;
     uniforms.uSecondary.value = tr && tr.active ? (tr.secondaryEffects ? 1 : 0) : 1;
 
-    // Adaptive particle fraction: draw fewer on low quality; restore full count.
-    const fraction = tr && tr.active ? Math.max(0.2, Math.min(1, tr.particleFraction)) : 1;
+    // Adaptive particle fraction: transition quality and measured resting
+    // density combine; restoring the full count is instant (no buffer rebuild).
+    const transitionFraction = tr && tr.active ? Math.max(0.2, Math.min(1, tr.particleFraction)) : 1;
+    const fraction = Math.min(transitionFraction, densityRef.current.fraction);
     const drawCount = Math.max(1, Math.floor(count * fraction));
     if (geometry.drawRange.count !== drawCount) geometry.setDrawRange(0, drawCount);
 

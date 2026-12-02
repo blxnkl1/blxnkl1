@@ -184,8 +184,12 @@ export default function HeroOrganism({
 
   /** Adaptive density is paired with a render-resolution step. */
   useEffect(() => {
-    const cap = ORGANISM_TIERS[tier].dpr;
     const devicePixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+    const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+    // Touch GPUs are fill-rate bound: cap the render resolution a little lower
+    // than desktop. Additive glow reads nearly identically at 1.35, while the
+    // shaded pixel count drops sharply versus native 2.5–3 DPR screens.
+    const cap = coarse ? Math.min(ORGANISM_TIERS[tier].dpr, 1.35) : ORGANISM_TIERS[tier].dpr;
     setDpr(Math.max(0.75, Math.min(devicePixelRatio, cap)));
     invalidate();
   }, [tier, setDpr, invalidate]);

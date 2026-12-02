@@ -118,23 +118,29 @@ function readScrollY(): number {
   return Number.isFinite(y) ? y : 0;
 }
 
-/** Active chapter id using the SAME midpoint rule as NarrativeExperience. */
-function activeChapterId(scrollY: number, viewport: number): string | null {
-  if (typeof document === "undefined") return null;
-  const sections = document.querySelectorAll<HTMLElement>("section[id]");
-  let current: string | null = null;
-  const midpoint = scrollY + viewport * 0.5;
-  sections.forEach((el) => {
-    const rect = el.getBoundingClientRect();
-    const top = rect.top + scrollY;
-    if (midpoint >= top) current = el.id;
-  });
-  return current;
+/** A section's document-space top, captured during a measurement pass. */
+interface SectionTop {
+  id: string;
+  top: number;
 }
 
-function isTargetChapterActive(target: string, scrollY: number): boolean {
-  if (typeof window === "undefined") return true;
-  return activeChapterId(scrollY, Math.max(1, window.innerHeight)) === target;
+/**
+ * Active section from cached tops using the SAME midpoint rule as
+ * `NarrativeExperience`. Reading it from the measurement cache — instead of
+ * `querySelectorAll` + a rect per section on every frame — keeps finalization
+ * free of forced layout during the last stretch of every transition.
+ */
+function chapterFromTops(
+  tops: readonly SectionTop[],
+  scrollY: number,
+  viewport: number,
+): string | null {
+  let current: string | null = null;
+  const midpoint = scrollY + viewport * 0.5;
+  for (const section of tops) {
+    if (midpoint >= section.top) current = section.id;
+  }
+  return current;
 }
 
 /**
@@ -165,6 +171,8 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
   const transitionRef = useRef<CinematicTransitionState>(createCinematicTransitionState());
   const boundariesRef = useRef<MeasuredBoundary[]>([]);
+  /** Section tops published by the latest measurement pass (no per-frame DOM reads). */
+  const sectionTopsRef = useRef<SectionTop[]>([]);
   const sourcesRef = useRef<readonly CinematicBoundary[]>(boundaries);
 
   const activeRef = useRef(false);
@@ -274,6 +282,15 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
     measured.sort((a, b) => a.handoff - b.handoff);
     boundariesRef.current = measured;
+
+    // Publish section tops from the same measurement so completion checks never
+    // need to read the DOM per frame.
+    const tops = new Map<string, number>();
+    for (const boundary of measured) {
+      tops.set(boundary.from, boundary.fromTop);
+      tops.set(boundary.to, boundary.toTop);
+    }
+    sectionTopsRef.current = Array.from(tops, ([id, top]) => ({ id, top })).sort((a, b) => a.top - b.top);
   }, []);
 
   /** Recompute a live boundary's stops (resize / layout) without losing identity. */
@@ -430,14 +447,13 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       }
 
       try {
-        // fresh geometry (layout may have shifted); keep captured start
-        const fresh = refreshBoundary(boundary.id) ?? boundary;
-        activeBoundaryRef.current = fresh;
-        controller.refreshTargetChapter(fresh);
-        const maxScroll = scrollMax();
-        const destY = destinationFor(fresh, directionRef.current, maxScroll);
-        plan.destY = destY;
-        controller.updateDestination(destY);
+        // Geometry is measured at trigger and re-measured on resize; scroll does
+        // not change document-space anchors, so re-reading the DOM here every
+        // frame only forced layout. Reuse the boundary and the plan destination
+        // (kept current by the resize handler); completion re-measures + corrects
+        // in `release(true)` if anything drifted.
+        controller.refreshTargetChapter(boundary);
+        const destY = plan.destY;
 
         if (force) {
           finishFallback();
@@ -459,7 +475,11 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         const progressComplete = controller.isProgressComplete(actualY);
         const dispersionFinal = state.active && state.progress >= 1 - PROGRESS_EPS;
         const target = controller.targetChapter;
-        const chapterActive = target ? isTargetChapterActive(target, actualY) : true;
+        const tops = sectionTopsRef.current;
+        const chapterActive = target
+          ? tops.length === 0 ||
+            chapterFromTops(tops, actualY, Math.max(1, window.innerHeight)) === target
+          : true;
 
         // NOTE: `atDest` alone is NEVER sufficient — the published progress must
         // be final, and even then completion waits for the renderer ack.
@@ -475,7 +495,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         return true;
       }
     },
-    [armAckWatchdog, finishFallback, refreshBoundary, snapToDestination],
+    [armAckWatchdog, finishFallback, snapToDestination],
   );
 
   const armWatchdog = useCallback(

@@ -50,9 +50,11 @@ export function detectOrganismCapability(): OrganismCapability {
     return { start: "medium", max: "medium", min: "minimum", reason: "constrained hardware" };
   }
   if (coarse) {
-    // Touch GPUs have far less fill-rate headroom; high is the realistic ceiling
-    // for 150k glowing points and still matches the reference's touch density.
-    return { start: "high", max: "high", min: "minimum", reason: "coarse pointer" };
+    // Touch GPUs have far less fill-rate headroom: start at medium (90k) so the
+    // first drawn frame (and the loader hand-off) stays fast, then let the
+    // measured controller promote capable phones to high (150k). Weak hardware
+    // steps down from here instead of starting overweight.
+    return { start: "medium", max: "high", min: "minimum", reason: "coarse pointer" };
   }
   if (dpr > 2.25 || viewport < 480) {
     return { start: "high", max: "high", min: "minimum", reason: "high density viewport" };

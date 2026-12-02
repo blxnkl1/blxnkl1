@@ -2111,3 +2111,136 @@ html.narrative-glitch .narrative-canvas {
     block-size: clamp(5rem, 18vh, 8rem);
   }
 }
+
+/* Mobile / touch cost + usability -----------------------------------------
+   The glass language stays, but full-strength blur over a live WebGL canvas is
+   the single most expensive compositor effect on phones. These overrides cut
+   the blur radius (not the translucency or borders) on small/touch viewports,
+   and give the header/dock controls a real touch height without widening the
+   row enough to overflow a 320px screen. */
+
+@media (max-width: 900px), (pointer: coarse) {
+  :root {
+    --n-glass-blur: blur(9px) saturate(120%);
+    --n-menu-blur: blur(14px) saturate(112%);
+    --n-header-scrim: linear-gradient(
+      to bottom,
+      rgba(8, 12, 10, 0.88) 0%,
+      rgba(8, 12, 10, 0.55) 62%,
+      rgba(8, 12, 10, 0) 100%
+    );
+  }
+
+  [data-theme="light"] {
+    --n-header-scrim: linear-gradient(
+      to bottom,
+      rgba(245, 249, 246, 0.95) 0%,
+      rgba(245, 249, 246, 0.62) 62%,
+      rgba(245, 249, 246, 0) 100%
+    );
+  }
+
+  /* Small screens scroll opaque panels under the fixed header; a soft scrim
+     keeps the brand and controls legible without a solid bar. Desktop keeps
+     the approved transparent header. */
+  .narrative-header::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    block-size: 5.5rem;
+    background: var(--n-header-scrim);
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  [data-theme="light"] {
+    --n-glass-blur: blur(9px) saturate(110%);
+    --n-menu-blur: blur(14px) saturate(104%);
+  }
+
+  .narrative-caption {
+    backdrop-filter: blur(9px) saturate(118%);
+    -webkit-backdrop-filter: blur(9px) saturate(118%);
+  }
+
+  .narrative-panel-card {
+    backdrop-filter: blur(12px) saturate(130%);
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+  }
+
+  .narrative-webgl-note {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  /* Touch targets: ~40px high; widths stay unchanged so the header row still
+     fits the narrowest supported viewport. */
+  .narrative-icon-btn {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+  }
+
+  .narrative-locale {
+    min-block-size: 2.5rem;
+    padding-block: 0.45rem;
+  }
+
+  .narrative-menu-btn {
+    min-block-size: 2.5rem;
+    padding-block: 0.5rem;
+  }
+
+  .narrative-motion-btn {
+    min-block-size: 2.5rem;
+    padding-block: 0.45rem;
+  }
+
+  /* The dock is fixed; the hero copy and the deck caption sat underneath
+     its bar by ~15px on every phone size. Lift the bottom-anchored copy by
+     the measured dock height so the last line stays readable. */
+  .narrative-intro {
+    padding-block-end: calc(var(--n-pad) * 2.8 + 3.25rem);
+  }
+
+  .narrative-caption,
+  .narrative-dots {
+    inset-block-end: calc(var(--n-pad) * 2.8 + 3.25rem);
+  }
+}
+
+/* Chapter-change glitch: keep the identity, drop the full-screen `filter`.
+   Filtering a full-viewport WebGL canvas forces an expensive re-composite on
+   mobile; a transform-only burst reads the same and stays on the compositor. */
+@keyframes narrative-glitch-cheap {
+  0% {
+    transform: translate(0, 0);
+  }
+  15% {
+    transform: translate(-5px, 0);
+  }
+  35% {
+    transform: translate(4px, -2px);
+  }
+  55% {
+    transform: translate(-2px, 2px);
+  }
+  75% {
+    transform: translate(2px, 0);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  html.narrative-glitch .narrative-canvas {
+    animation: narrative-glitch-cheap 0.32s steps(1, end);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.narrative-glitch .narrative-canvas {
+    animation: none;
+  }
+}

@@ -3,6 +3,13 @@
 import { Canvas } from "@react-three/fiber";
 import { useMemo } from "react";
 import { narrativeContent } from "@/content/narrative";
+import {
+  RENDER_BUDGETS,
+  galaxySizeCompensation,
+  readRenderQualitySignals,
+  resolveGalaxyDensity,
+  resolveRenderQuality,
+} from "@/lib/renderQuality";
 import type { Locale } from "@/i18n/config";
 import type { NarrativeProgressRef } from "../scroll";
 import type { CinematicTransitionState } from "../transition/types";
@@ -41,18 +48,20 @@ function SceneContents({
   const content = narrativeContent[locale];
   const rtl = locale === "fa";
 
-  // Capability-based quality. Touch devices get the full 100k star field unless
-  // the hardware is constrained, in which case a measured fallback keeps the
-  // density without risking thermal throttling.
-  const { galaxyCount, dprMax, antialias } = useMemo(() => {
-    const coarse = window.matchMedia("(pointer: coarse)").matches;
-    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-    const cores = navigator.hardwareConcurrency ?? 8;
-    const constrained = memory <= 4 || cores <= 4;
+  // Shared capability profile (same module as every other WebGL surface).
+  // Desktop keeps the approved 24k field; touch devices start at a controlled
+  // density and `Galaxy` corrects it from measured frame time, so capable
+  // phones keep their detail while weaker hardware sheds particles gradually.
+  const { galaxyCount, dprMax, antialias, sizeScale } = useMemo(() => {
+    const signals = readRenderQualitySignals();
+    const quality = resolveRenderQuality(signals);
+    const budget = RENDER_BUDGETS[quality];
+    const count = resolveGalaxyDensity(signals, quality);
     return {
-      galaxyCount: coarse ? (constrained ? 60000 : 100000) : 24000,
-      dprMax: coarse ? 1.5 : 1.75,
-      antialias: !coarse,
+      galaxyCount: count,
+      dprMax: budget.dprCap,
+      antialias: budget.antialias,
+      sizeScale: galaxySizeCompensation(count),
     };
   }, []);
 
@@ -79,7 +88,14 @@ function SceneContents({
         rtl={rtl}
         onFirstFrame={onHeroReady}
       />
-      <Galaxy progressRef={progressRef} transitionRef={transitionRef} theme={theme} reducedMotion={reducedMotion} count={galaxyCount} />
+      <Galaxy
+        progressRef={progressRef}
+        transitionRef={transitionRef}
+        theme={theme}
+        reducedMotion={reducedMotion}
+        count={galaxyCount}
+        sizeScale={sizeScale}
+      />
       <CardDeck
         items={content.divisions.items}
         progressKey="divisions"

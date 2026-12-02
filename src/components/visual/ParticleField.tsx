@@ -31,6 +31,12 @@ import {
 } from "@/lib/particles/shapes";
 import { useResolvedTheme, type ResolvedTheme } from "@/components/system/useResolvedTheme";
 import { StaticFallbackLayers } from "@/components/visual/ParticleFallback";
+import {
+  RENDER_BUDGETS,
+  readRenderQualitySignals,
+  resolveRenderQuality,
+  type RenderQuality,
+} from "@/lib/renderQuality";
 
 /**
  * blxnkl1 particle field.
@@ -112,19 +118,26 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
-function chooseParticleCount(reducedMotion: boolean): number {
+/**
+ * Ambient field density from the shared render-quality profile. The narrow
+ * breakpoints keep the approved phone/tablet densities for capable devices and
+ * only scale them down for constrained or reduced-motion profiles.
+ */
+function chooseParticleCount(reducedMotion: boolean, quality: RenderQuality): number {
   if (typeof window === "undefined") return 16000;
   const width = window.innerWidth;
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-  const cores = navigator.hardwareConcurrency ?? 8;
-  const constrained = memory <= 4 || cores <= 4;
+  const scale =
+    quality === "minimal" ? 0.5 : quality === "performance" ? 0.7 : 1;
 
   let count: number;
-  if (width < 640) count = 7000;
-  else if (width < 1024) count = 14000;
-  else count = constrained ? 20000 : 32000;
+  if (width < 640) count = Math.round(7000 * scale);
+  else if (width < 1024) count = Math.round(14000 * scale);
+  else count = RENDER_BUDGETS[quality].fieldCount;
 
-  return reducedMotion ? Math.round(count * 0.35) : count;
+  // Reduced motion already resolves to the lighter profile; take one more
+  // modest cut rather than stacking a second heavy reduction, so the static
+  // formation still reads as the brand mark instead of near-empty dust.
+  return reducedMotion ? Math.round(count * 0.6) : count;
 }
 
 function readThemeTokens(theme: ResolvedTheme) {
@@ -451,7 +464,8 @@ export default function ParticleField({
       return false;
     }
   });
-  const [count] = useState(() => chooseParticleCount(reducedMotion));
+  const [quality] = useState(() => resolveRenderQuality(readRenderQualitySignals()));
+  const [count] = useState(() => chooseParticleCount(reducedMotion, quality));
   const [active, setActive] = useState(true);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -507,7 +521,7 @@ export default function ParticleField({
         <CanvasBoundary fallback={<StaticFallbackLayers />}>
           <Canvas
             camera={{ position: [0, 0, 20], fov: 45 }}
-            dpr={[1, 1.75]}
+            dpr={[1, RENDER_BUDGETS[quality].dprCap]}
             frameloop={active && !reducedMotion ? "always" : "demand"}
             gl={{ antialias: false, alpha: true, powerPreference: "high-performance" }}
             onCreated={({ gl }) => gl.setClearAlpha(0)}
