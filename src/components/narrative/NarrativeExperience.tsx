@@ -40,7 +40,6 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const progressRef = useRef(createNarrativeProgress());
 
   const [reduceMotion, setReduceMotion] = useState(false);
-  const [preferenceReady, setPreferenceReady] = useState(false);
   const [ready, setReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chapter, setChapter] = useState(0);
@@ -81,7 +80,6 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
       stored = null;
     }
     setReduceMotion(stored === "true" || (stored === null && media.matches));
-    setPreferenceReady(true);
 
     const onChange = (event: MediaQueryListEvent) => {
       try {
@@ -372,15 +370,15 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
         cinematic.transitioning ? "is-cinematic-transition" : ""
       } ${footerInView ? "is-footer" : ""}`}
     >
-      {preferenceReady ? (
-        <NarrativeLoader
-          reducedMotion={reduceMotion}
-          ready={sceneReady}
-          label={content.ui.loading[locale]}
-          loadingLabel={content.ui.loadingLabel[locale]}
-          onDone={handleLoaderDone}
-        />
-      ) : null}
+      {/* Rendered in the initial HTML, not created by an effect: the first
+          paint of a fresh document is always the loading screen. */}
+      <NarrativeLoader
+        reducedMotion={reduceMotion}
+        ready={sceneReady}
+        label={content.ui.loading[locale]}
+        loadingLabel={content.ui.loadingLabel[locale]}
+        onDone={handleLoaderDone}
+      />
 
       <NarrativeScene
         progressRef={progressRef}

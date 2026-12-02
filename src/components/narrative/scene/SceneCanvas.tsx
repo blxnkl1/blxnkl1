@@ -59,7 +59,10 @@ function SceneContents({
     const count = resolveGalaxyDensity(signals, quality);
     return {
       galaxyCount: count,
-      dprMax: budget.dprCap,
+      // The Canvas is the single owner of the drawing-buffer resolution. Touch
+      // GPUs are fill-rate bound, so their cap is a little lower; particle
+      // counts (the recognised density) are untouched.
+      dprMax: signals.coarsePointer ? Math.min(budget.dprCap, 1.25) : budget.dprCap,
       antialias: budget.antialias,
       sizeScale: galaxySizeCompensation(count),
     };

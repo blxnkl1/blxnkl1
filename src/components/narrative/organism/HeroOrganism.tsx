@@ -80,7 +80,7 @@ export default function HeroOrganism({
   rtl,
   onFirstFrame,
 }: HeroOrganismProps) {
-  const { gl, setDpr, invalidate } = useThree();
+  const { gl, invalidate } = useThree();
   const [capability] = useState(detectOrganismCapability);
   const [tier, setTier] = useState<OrganismTier>(capability.start);
   const [trail] = useState(() => new OrganismTrail());
@@ -91,6 +91,10 @@ export default function HeroOrganism({
 
   const pointsRef = useRef<THREE.Points>(null);
   const layoutRef = useRef<OrganismLayout | null>(null);
+  /** Previous layout inputs; recomputing only on change avoids per-frame GC. */
+  const layoutInputRef = useRef({ width: 0, height: 0, dpr: 0, rtl: false, visibility: -1 });
+  const lastScrollRef = useRef(0);
+  const hiddenRef = useRef(false);
   const rotationRef = useRef({ yaw: 0, pitch: 0 });
   const lastInteractionRef = useRef(0);
   const firstFrameAtRef = useRef(0);
@@ -123,6 +127,7 @@ export default function HeroOrganism({
       uLight: { value: 0 },
       uBackMin: { value: 0.45 },
       uGlow: { value: 1 },
+      uDetail: { value: 1 },
       uShadow: { value: new THREE.Color(0.0, 0.22, 0.13) },
       uMid: { value: new THREE.Color(0.05, 0.7, 0.28) },
       uHi: { value: new THREE.Color(0.42, 1.0, 0.58) },
@@ -182,17 +187,15 @@ export default function HeroOrganism({
     invalidate();
   }, [theme, uniforms, material, invalidate]);
 
-  /** Adaptive density is paired with a render-resolution step. */
+  /**
+   * The cheapest tiers skip the finest surface octave and the secondary glow
+   * noise. Shape, framing and particle count are untouched; only sub-pixel
+   * detail that is invisible at full-screen density is dropped.
+   */
   useEffect(() => {
-    const devicePixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-    const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-    // Touch GPUs are fill-rate bound: cap the render resolution a little lower
-    // than desktop. Additive glow reads nearly identically at 1.35, while the
-    // shaded pixel count drops sharply versus native 2.5–3 DPR screens.
-    const cap = coarse ? Math.min(ORGANISM_TIERS[tier].dpr, 1.35) : ORGANISM_TIERS[tier].dpr;
-    setDpr(Math.max(0.75, Math.min(devicePixelRatio, cap)));
+    uniforms.uDetail.value = tier === "low" || tier === "minimum" ? 0 : 1;
     invalidate();
-  }, [tier, setDpr, invalidate]);
+  }, [tier, uniforms, invalidate]);
 
   /** Reduced motion runs a demand canvas: request the handful of frames it needs. */
   useEffect(() => {
@@ -271,16 +274,76 @@ export default function HeroOrganism({
     const nowMs = performance.now();
     if (firstFrameAtRef.current === 0) firstFrameAtRef.current = nowMs;
 
-    const visibility = 1 - smoothstep(0.15, 0.85, progress.divisionsArrival);
+    // Report the rendered frames even when the organism itself is offscreen
+    // (document restored mid-page): the loader is waiting on the scene, not on
+    // a particular part of it.
+    if (!reportedRef.current && onFirstFrameRef.current) {
+      framesRef.current += 1;
+      if (framesRef.current >= (reducedMotion ? 1 : 3)) {
+        reportedRef.current = true;
+        onFirstFrameRef.current();
+      }
+    }
+
     const intro = reducedMotion ? 1 : easeOutCubic(clamp((nowMs - firstFrameAtRef.current) / 1600));
-    const layout = computeOrganismLayout(
-      state.size.width,
-      state.size.height,
-      state.gl.getPixelRatio(),
-      rtl,
-      visibility,
-    );
-    layoutRef.current = layout;
+    // The organism belongs to the first viewport. Once it has scrolled clear,
+    // stop its draw call and all per-frame work entirely (Philosophy alone is
+    // several screens long). Returning restores it from a clean state.
+    const viewport = Math.max(1, progress.viewportHeight);
+    const heroOnScreen =
+      progress.viewportHeight > 0 ? 1 - smoothstep(0.92, 1.25, progress.scrollY / viewport) : 1;
+    const visibility = (1 - smoothstep(0.15, 0.85, progress.divisionsArrival)) * heroOnScreen;
+    const heroVisible = visibility > 0.02 && intro > 0.002;
+
+    if (!heroVisible) {
+      if (points) points.visible = false;
+      uniforms.uTrailCount.value = 0;
+      if (!hiddenRef.current) {
+        hiddenRef.current = true;
+        trail.clear();
+      }
+      lastScrollRef.current = progress.scrollY;
+      return;
+    }
+
+    if (hiddenRef.current) {
+      // Re-entry after a scroll cycle: resume from a clean slate. Clearing the
+      // stale trail and restarting the quality warm-up prevents the body from
+      // deforming toward an old touch point or being demoted on wake-up jank.
+      hiddenRef.current = false;
+      trail.clear();
+      quality.reset(nowMs);
+      lastInteractionRef.current = 0;
+      invalidate();
+    }
+
+    // Recompute the framing only when an input actually changed; a per-frame
+    // allocation + trig pass is wasted work on a 60 Hz phone.
+    const width = state.size.width;
+    const height = state.size.height;
+    const pixelRatio = state.gl.getPixelRatio();
+    const cache = layoutInputRef.current;
+    if (
+      width > 2 &&
+      height > 2 &&
+      (cache.width !== width ||
+        cache.height !== height ||
+        cache.dpr !== pixelRatio ||
+        cache.rtl !== rtl ||
+        Math.abs(cache.visibility - visibility) > 0.001)
+    ) {
+      layoutRef.current = computeOrganismLayout(width, height, pixelRatio, rtl, visibility);
+      cache.width = width;
+      cache.height = height;
+      cache.dpr = pixelRatio;
+      cache.rtl = rtl;
+      cache.visibility = visibility;
+    }
+    const layout = layoutRef.current;
+    if (!layout) {
+      if (points) points.visible = false;
+      return;
+    }
 
     uniforms.uScale.value.set(layout.sx, layout.sy);
     uniforms.uOffset.value.set(layout.ox, layout.oy);
@@ -291,7 +354,7 @@ export default function HeroOrganism({
     uniforms.uTime.value = reducedMotion ? 3.4 : now;
 
     if (points) {
-      points.visible = !shaderBrokenRef.current && visibility > 0.004 && intro > 0.002;
+      points.visible = !shaderBrokenRef.current;
     }
 
     if (points?.visible) {
@@ -333,8 +396,20 @@ export default function HeroOrganism({
     rotationMatrix.makeRotationFromEuler(euler);
     uniforms.uRot.value.setFromMatrix4(rotationMatrix);
 
-    /** Measure only real, visible animation frames. */
-    if (!reducedMotion && points?.visible && document.visibilityState === "visible") {
+    /**
+     * Measure only real, visible animation frames. Scroll frames (smooth
+     * scroll to top, deck travel) are not representative of resting hero cost,
+     * so a moving viewport is never used to demote the quality tier.
+     */
+    const scrollDelta = Math.abs(progress.scrollY - lastScrollRef.current);
+    lastScrollRef.current = progress.scrollY;
+    if (
+      !reducedMotion &&
+      points?.visible &&
+      visibility > 0.9 &&
+      scrollDelta < 2 &&
+      document.visibilityState === "visible"
+    ) {
       const next = quality.sample(delta * 1000, nowMs);
       if (next && next !== tierRef.current) {
         tierRef.current = next;
@@ -342,13 +417,6 @@ export default function HeroOrganism({
       }
     }
 
-    if (!reportedRef.current && onFirstFrameRef.current) {
-      framesRef.current += 1;
-      if (framesRef.current >= (reducedMotion ? 1 : 3)) {
-        reportedRef.current = true;
-        onFirstFrameRef.current();
-      }
-    }
   });
 
   return <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />;

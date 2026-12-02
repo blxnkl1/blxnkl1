@@ -99,6 +99,21 @@ export class OrganismQualityController {
   }
 
   /**
+   * Discard measurements after the organism leaves the viewport. Resume frames
+   * (scroll jumps, canvas wake-up, URL-bar resize) are not performance signals;
+   * without this the controller could step the tier down for a frame budget it
+   * never actually had to sustain.
+   */
+  reset(now = 0): void {
+    this.started = now;
+    this.samples = 0;
+    this.total = 0;
+    this.slowWindows = 0;
+    this.fastWindows = 0;
+    this.warmup = Math.max(this.warmup, Math.round(WARMUP_FRAMES / 2));
+  }
+
+  /**
    * Feed one rendered frame. Returns the next tier when a switch is warranted,
    * otherwise null. `now` is `performance.now()` in milliseconds.
    */
@@ -187,14 +202,19 @@ export function computeOrganismLayout(
   rtl: boolean,
   visibility: number,
 ): OrganismLayout {
-  const portrait = width / Math.max(1, height) < 0.95;
-  const min = Math.min(width, height);
+  // A transient 0/NaN canvas measurement (URL-bar resize, tab wake-up) must
+  // never reach a uniform: it would collapse or smear the body for a frame.
+  const safeWidth = Math.max(1, Number.isFinite(width) ? width : 1);
+  const safeHeight = Math.max(1, Number.isFinite(height) ? height : 1);
+  const safeDpr = Math.max(1, Number.isFinite(dpr) ? dpr : 1);
+  const portrait = safeWidth / safeHeight < 0.95;
+  const min = Math.min(safeWidth, safeHeight);
   const scale = portrait ? 0.78 : 0.74;
-  const pixelRatio = Math.max(1, Math.min(dpr, 2.5));
+  const pixelRatio = Math.min(safeDpr, 2.5);
 
   return {
-    sx: (scale * min) / Math.max(1, width),
-    sy: (scale * min) / Math.max(1, height),
+    sx: (scale * min) / safeWidth,
+    sy: (scale * min) / safeHeight,
     ox: portrait ? 0 : 0.4 * (rtl ? -1 : 1),
     oy: portrait ? 0.34 : 0,
     px: Math.max(1.6, ((min * pixelRatio) / 700) * 2.9),

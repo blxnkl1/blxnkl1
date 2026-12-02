@@ -9,7 +9,17 @@ import { resolveTransitionQuality, qualityProfile } from "./quality";
 import { viewportAspect } from "./flowStream";
 import { isCinematicBoundary } from "./transitions";
 import { clamp } from "../math";
-import { isDownwardKey, isDownwardSwipe, isDownwardWheel, isEditableTarget, isUpwardKey, isUpwardSwipe, isUpwardWheel } from "./gesture";
+import {
+  TOUCH_INTENT_DISTANCE,
+  isDownwardKey,
+  isDownwardSwipe,
+  isDownwardWheel,
+  isEditableTarget,
+  isScrollableTouchTarget,
+  isUpwardKey,
+  isUpwardSwipe,
+  isUpwardWheel,
+} from "./gesture";
 import {
   ARRIVE_EPS,
   PROGRESS_EPS,
@@ -780,11 +790,29 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     let touchStartT = 0;
     let touchTracking = false;
     let touchArmed: BoundaryGate | null = null;
+    /** True once this gesture is clearly vertical (not a horizontal swipe). */
+    let touchVertical = false;
+    /** True when the gesture was claimed inside a gate (native scroll stopped). */
+    let touchClaimed = false;
+    /** Largest vertical displacement seen during the gesture. */
+    let touchPeak = 0;
+
+    const resetTouch = () => {
+      touchTracking = false;
+      touchArmed = null;
+      touchVertical = false;
+      touchClaimed = false;
+      touchPeak = 0;
+    };
 
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) {
-        touchTracking = false;
-        touchArmed = null;
+        resetTouch();
+        return;
+      }
+      // Gestures inside a card/list that scrolls on its own belong to it.
+      if (isEditableTarget(event.target) || isScrollableTouchTarget(event.target)) {
+        resetTouch();
         return;
       }
       const t = event.touches[0];
@@ -794,38 +822,66 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       touchLastY = t.clientY;
       touchStartT = performance.now();
       touchTracking = !activeRef.current;
+      touchVertical = false;
+      touchClaimed = false;
+      touchPeak = 0;
       // Arm from the position where the gesture *begins*.
       touchArmed = touchTracking ? resolveGate(boundariesRef.current, readScrollY()) : null;
     };
 
-    // never preventDefault here unless a transition is active (don't block native scroll).
+    // Native scrolling stays untouched until a gesture proves itself vertical
+    // inside a transition gate; only then does it claim the gesture.
     const onTouchMove = (event: TouchEvent) => {
       if (activeRef.current) {
         if (event.cancelable) event.preventDefault(); // scroll input taken control
         return;
       }
-      if (touchTracking && event.touches.length === 1) {
-        touchLastX = event.touches[0].clientX;
-        touchLastY = event.touches[0].clientY;
+      if (!touchTracking || event.touches.length !== 1) return;
+      const t = event.touches[0];
+      touchLastX = t.clientX;
+      touchLastY = t.clientY;
+      const dx = touchLastX - touchStartX;
+      const dy = touchLastY - touchStartY;
+      const absY = Math.abs(dy);
+      touchPeak = Math.max(touchPeak, absY);
+      if (!touchVertical && absY >= TOUCH_INTENT_DISTANCE) {
+        touchVertical = absY > Math.abs(dx);
+      }
+      if (touchClaimed || !touchVertical || !touchArmed) return;
+
+      // The gesture is an intentional vertical swipe inside the gate. Claim it
+      // so native scrolling cannot carry the viewport past the measured
+      // destination before `touchend` decides. Direction must be allowed by
+      // the gate; on-screen gate windows are wide, so this cannot skip content.
+      const down = dy < 0;
+      const allowed = down ? touchArmed.canGoDown : touchArmed.canGoUp;
+      if (!allowed) return;
+      if (absY >= TOUCH_INTENT_DISTANCE) {
+        touchClaimed = true;
+        if (event.cancelable) event.preventDefault();
       }
     };
 
     const onTouchEnd = (event: TouchEvent) => {
-      if (activeRef.current) {
-        touchTracking = false;
-        touchArmed = null;
-        return;
-      }
-      if (!touchTracking || disabledRef.current) {
-        touchArmed = null;
+      if (activeRef.current || !touchTracking || disabledRef.current) {
+        resetTouch();
         return;
       }
       touchTracking = false;
-      const gate = touchArmed;
-      touchArmed = null;
+      const startGate = touchArmed;
       const t = event.changedTouches[0];
       const endX = t ? t.clientX : touchLastX;
       const endY = t ? t.clientY : touchLastY;
+      const peak = touchPeak;
+      const vertical = touchVertical;
+      resetTouch();
+      if (!vertical) return; // horizontal / pinch / tap
+
+      // Resolve against the *current* position first: a swipe that started just
+      // before a gate and carried into it must still be recognised, exactly
+      // like a wheel tick delivered at the gate. Fall back to the gate armed at
+      // touchstart (claimed gestures do not move the viewport at all).
+      const gate = resolveGate(boundariesRef.current, readScrollY()) ?? startGate;
       if (!gate) return;
       const input = {
         startX: touchStartX,
@@ -833,6 +889,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         endX,
         endY,
         durationMs: performance.now() - touchStartT,
+        peakDistance: peak,
       };
       if (gate.canGoDown && isDownwardSwipe(input)) {
         trigger(gate.id, 1);
@@ -844,8 +901,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     };
 
     const onTouchCancel = () => {
-      touchTracking = false;
-      touchArmed = null;
+      resetTouch();
     };
 
     window.addEventListener("wheel", onWheel, { passive: false });

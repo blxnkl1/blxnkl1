@@ -97,8 +97,8 @@ export default function SiteFooter({ locale, dict }: SiteFooterProps) {
 
   return (
     <footer id="site-footer" className="relative border-t border-line bg-bg">
-      <div className="page-shell flex flex-col gap-10 py-12 md:flex-row md:items-start md:justify-between md:gap-8 md:py-14 lg:gap-16">
-        <div className="max-w-sm">
+      <div className="page-shell flex flex-col items-center gap-10 py-12 text-center md:flex-row md:items-start md:justify-center md:gap-8 md:py-14 lg:gap-16">
+        <div className="flex max-w-sm flex-col items-center">
           <Link href={localeHref(locale, "/")} className="inline-flex items-center gap-3 text-fg">
             <Image
               src="/brand/blxnkl1.webp"
@@ -114,10 +114,13 @@ export default function SiteFooter({ locale, dict }: SiteFooterProps) {
               </span>
             </span>
           </Link>
-          <p className="mt-5 max-w-sm text-sm leading-relaxed text-muted">{dict.footer.blurb}</p>
+          <p className="mx-auto mt-5 max-w-sm text-sm leading-relaxed text-muted">{dict.footer.blurb}</p>
         </div>
 
-        <DivisionsGroup aria-labelledby="footer-divisions" className="md:min-w-[10rem]">
+        <DivisionsGroup
+          aria-labelledby="footer-divisions"
+          className="flex flex-col items-center md:min-w-[10rem]"
+        >
           <h2 id="footer-divisions" className="font-mono text-[10px] uppercase tracking-[0.22em] text-faint">
             {dict.nav.divisions}
           </h2>
@@ -154,11 +157,11 @@ export default function SiteFooter({ locale, dict }: SiteFooterProps) {
           </ul>
         </DivisionsGroup>
 
-        <nav aria-labelledby="footer-connect" className="lg:min-w-[19rem]">
+        <nav aria-labelledby="footer-connect" className="flex flex-col items-center lg:min-w-[19rem]">
           <h2 id="footer-connect" className="font-mono text-[10px] uppercase tracking-[0.22em] text-faint">
             {dict.footer.connectTitle}
           </h2>
-          <ul className="mt-4 flex flex-wrap gap-1.5">
+          <ul className="mt-4 flex flex-wrap justify-center gap-1.5">
             {connectLinks.map((link) => {
               const label =
                 link.key === "email"
@@ -183,7 +186,7 @@ export default function SiteFooter({ locale, dict }: SiteFooterProps) {
         </nav>
       </div>
 
-      <div className="page-shell flex flex-col gap-4 border-t border-line py-5 text-[11px] text-faint sm:flex-row sm:items-center sm:justify-between">
+      <div className="page-shell flex flex-col items-center gap-4 border-t border-line py-5 text-center text-[11px] text-faint sm:flex-row sm:justify-center sm:gap-8">
         <p>{dict.footer.rights.replace("{year}", year)}</p>
         <a
           href="#top"

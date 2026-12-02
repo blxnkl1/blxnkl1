@@ -1381,7 +1381,10 @@ html.narrative-glitch .narrative-canvas {
 .narrative-finale-inner {
   position: absolute;
   inset-inline: var(--n-pad);
-  inset-block-end: calc(var(--n-pad) * 2.8);
+  /* Sit above the green wireframe wave, which rises through the lower third
+     of the stage. The offset scales with the viewport so the gap holds on
+     phones and desktops without changing the type or the wave geometry. */
+  inset-block-end: calc(var(--n-pad) * 2.8 + 26svh);
   z-index: 2;
   opacity: 0;
   /* Scroll drives arrival; this softens the hand-off when the footer enters. */

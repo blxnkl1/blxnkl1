@@ -12,13 +12,27 @@ export const WHEEL_MIN_DELTA = 4;
 export const WHEEL_INTENT_DELTA = 12;
 
 /** Minimum swipe distance (px) on touch to count as intentional scroll. */
-export const SWIPE_MIN_DISTANCE = 28;
-/** Maximum swipe duration (ms) to count as a gesture, not a drag. */
-export const SWIPE_MAX_DURATION_MS = 1000;
-/** Minimum swipe speed (px/ms) — rejects slow drags that are just scrolling. */
-export const SWIPE_MIN_VELOCITY = 0.14;
+export const SWIPE_MIN_DISTANCE = 24;
+/**
+ * Maximum swipe duration (ms). Real finger swipes are often slow and includes
+ * a short pause before lift-off; the old 1 s cap rejected them. This still
+ * distinguishes a swipe from a long drag parked on the screen.
+ */
+export const SWIPE_MAX_DURATION_MS = 1400;
+/**
+ * Minimum swipe speed (px/ms) — rejects a slow drag that is just scrolling.
+ * Kept low on purpose: touch input is far less consistent than a mouse wheel,
+ * and distance + axis dominance already guard against accidental triggers.
+ */
+export const SWIPE_MIN_VELOCITY = 0.06;
 /** Small touch movements below this are ignored (no accidental triggering). */
-export const TOUCH_SLOP = 10;
+export const TOUCH_SLOP = 8;
+/**
+ * Vertical travel (px) after which an intentional swipe inside a transition
+ * gate may claim the gesture, so native scrolling can no longer carry the
+ * viewport past the destination before `touchend` is classified.
+ */
+export const TOUCH_INTENT_DISTANCE = 14;
 
 /** Horizontal vs vertical dominance guard. */
 const AXIS_BIAS = 1.2;
@@ -44,6 +58,8 @@ export interface SwipeInput {
   endY: number;
   /** ms between touchstart and touchend. */
   durationMs: number;
+  /** Largest absolute vertical displacement reached during the gesture. */
+  peakDistance?: number;
 }
 
 /**
@@ -53,10 +69,11 @@ export interface SwipeInput {
 export function isDownwardSwipe(input: SwipeInput): boolean {
   const dy = input.startY - input.endY; // finger up = scroll down
   const dx = input.startX - input.endX;
+  const travel = Math.max(Math.abs(dy), input.peakDistance ?? 0);
   if (Math.abs(dy) < TOUCH_SLOP) return false;
   if (dy < SWIPE_MIN_DISTANCE) return false;
   if (input.durationMs > SWIPE_MAX_DURATION_MS) return false;
-  if (dy / Math.max(1, input.durationMs) < SWIPE_MIN_VELOCITY) return false; // slow drag
+  if (travel / Math.max(1, input.durationMs) < SWIPE_MIN_VELOCITY) return false; // slow drag
   if (Math.abs(dx) > Math.abs(dy) * AXIS_BIAS) return false; // horizontal swipe
   return true;
 }
@@ -68,10 +85,11 @@ export function isDownwardSwipe(input: SwipeInput): boolean {
 export function isUpwardSwipe(input: SwipeInput): boolean {
   const dy = input.startY - input.endY; // finger down = scroll up
   const dx = input.startX - input.endX;
+  const travel = Math.max(Math.abs(dy), input.peakDistance ?? 0);
   if (Math.abs(dy) < TOUCH_SLOP) return false;
   if (dy > -SWIPE_MIN_DISTANCE) return false;
   if (input.durationMs > SWIPE_MAX_DURATION_MS) return false;
-  if (Math.abs(dy) / Math.max(1, input.durationMs) < SWIPE_MIN_VELOCITY) return false; // slow drag
+  if (travel / Math.max(1, input.durationMs) < SWIPE_MIN_VELOCITY) return false; // slow drag
   if (Math.abs(dx) > Math.abs(dy) * AXIS_BIAS) return false;
   return true;
 }
@@ -98,5 +116,32 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
   if (target.isContentEditable) return true;
+  return false;
+}
+
+/**
+ * True when the touch began inside an element that scrolls vertically on its
+ * own (a card, a menu list, a scrollable panel). Those gestures belong to that
+ * element and must never be converted into a cinematic section change.
+ */
+export function isScrollableTouchTarget(target: EventTarget | null): boolean {
+  if (typeof window === "undefined") return false;
+  let element = target instanceof Element ? target : null;
+  while (element && element !== document.body && element !== document.documentElement) {
+    let style: CSSStyleDeclaration;
+    try {
+      style = window.getComputedStyle(element);
+    } catch {
+      return false;
+    }
+    const overflowY = style.overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
+      element.scrollHeight > element.clientHeight + 1
+    ) {
+      return true;
+    }
+    element = element.parentElement;
+  }
   return false;
 }

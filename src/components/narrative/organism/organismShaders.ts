@@ -85,6 +85,9 @@ uniform float uOpacity;
 uniform float uLight;
 uniform float uBackMin;
 uniform float uGlow;
+// 0 on the cheapest adaptive tiers: drops the finest noise octave and the
+// secondary glow pass. The body's shape, framing and density are unchanged.
+uniform float uDetail;
 uniform vec3 uShadow;
 uniform vec3 uMid;
 uniform vec3 uHi;
@@ -105,6 +108,7 @@ float radiusAt(vec3 d){
   vec3 q = d * 1.55 + w;
   float n = 0.0, a = 0.5;
   for (int i = 0; i < 4; i++) {
+    if (i == 3 && uDetail < 0.5) break;
     n += a * (1.0 - abs(snoise(q + vec3(0.0, t * 0.07 * float(i + 1), 0.0))));
     q = q * 2.03 + 0.7;
     a *= 0.5;
@@ -193,8 +197,12 @@ void main(){
   // Slow bioluminescent pulse travelling through the body + per-dot twinkle.
   lit *= 0.86 + 0.22 * sin(dot(d, vec3(0.3, 0.8, 0.5)) * 5.0 - uTime * 1.2);
   lit *= 0.92 + 0.12 * sin(uTime * 2.0 + aRand * 80.0);
-  float cellGlow = smoothstep(0.55, 0.95, snoise(d * 18.0 + vec3(4.0, 0.0, uTime * 0.06)));
-  float filamentGlow = 1.0 - smoothstep(0.02, 0.16, abs(snoise(d * 38.0 + vec3(0.0, uTime * 0.04, 7.0))));
+  float cellGlow = 0.0;
+  float filamentGlow = 0.0;
+  if (uDetail > 0.5) {
+    cellGlow = smoothstep(0.55, 0.95, snoise(d * 18.0 + vec3(4.0, 0.0, uTime * 0.06)));
+    filamentGlow = 1.0 - smoothstep(0.02, 0.16, abs(snoise(d * 38.0 + vec3(0.0, uTime * 0.04, 7.0))));
+  }
   lit += (cellGlow * 0.24 + filamentGlow * 0.18) * uGlow;
 
   vec3 col = mix(uShadow, uMid, smoothstep(0.0, 0.55, lit));

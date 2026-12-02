@@ -149,6 +149,13 @@ export class CinematicTransitionController {
   /** Normalized scroll progress for an arbitrary actual `scrollY`. */
   progressAt(scrollY: number): number {
     if (!(this.distance > 0)) return this.phase === "idle" ? 0 : TRANSITION_COMPLETE;
+    // Scroll positions are quantized by browsers (mobile especially snaps to
+    // whole CSS pixels), while a measured destination can be fractional
+    // (e.g. `entry = top + travel * 0.16`). Without this pixel tolerance the
+    // normalized progress can sit at 0.9995 forever and completion would only
+    // be reached through the watchdog. Arrival is a pixel fact, not an
+    // asymptotic one: inside ARRIVE_EPS the progress is complete.
+    if (Math.abs(scrollY - this.destY) <= ARRIVE_EPS) return TRANSITION_COMPLETE;
     const raw = ((scrollY - this.startY) * this.direction) / this.distance;
     return clamp01(raw);
   }
