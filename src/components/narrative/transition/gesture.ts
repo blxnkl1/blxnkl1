@@ -25,6 +25,13 @@ export const SWIPE_MAX_DURATION_MS = 1400;
  * and distance + axis dominance already guard against accidental triggers.
  */
 export const SWIPE_MIN_VELOCITY = 0.06;
+
+/** Optional per-call swipe tuning; defaults preserve desktop behavior. */
+export interface SwipeTuning {
+  minDistance?: number;
+  minVelocity?: number;
+  maxDurationMs?: number;
+}
 /** Small touch movements below this are ignored (no accidental triggering). */
 export const TOUCH_SLOP = 8;
 /**
@@ -66,14 +73,17 @@ export interface SwipeInput {
  * Touch swipe → downward scroll intent (finger moves up). Requires minimum
  * distance + duration cap + vertical dominance + slop; ignores small moves.
  */
-export function isDownwardSwipe(input: SwipeInput): boolean {
+export function isDownwardSwipe(input: SwipeInput, tuning?: SwipeTuning): boolean {
   const dy = input.startY - input.endY; // finger up = scroll down
   const dx = input.startX - input.endX;
   const travel = Math.max(Math.abs(dy), input.peakDistance ?? 0);
+  const minDistance = tuning?.minDistance ?? SWIPE_MIN_DISTANCE;
+  const minVelocity = tuning?.minVelocity ?? SWIPE_MIN_VELOCITY;
+  const maxDurationMs = tuning?.maxDurationMs ?? SWIPE_MAX_DURATION_MS;
   if (Math.abs(dy) < TOUCH_SLOP) return false;
-  if (dy < SWIPE_MIN_DISTANCE) return false;
-  if (input.durationMs > SWIPE_MAX_DURATION_MS) return false;
-  if (travel / Math.max(1, input.durationMs) < SWIPE_MIN_VELOCITY) return false; // slow drag
+  if (dy < minDistance) return false;
+  if (input.durationMs > maxDurationMs) return false;
+  if (travel / Math.max(1, input.durationMs) < minVelocity) return false; // slow drag
   if (Math.abs(dx) > Math.abs(dy) * AXIS_BIAS) return false; // horizontal swipe
   return true;
 }
@@ -82,14 +92,17 @@ export function isDownwardSwipe(input: SwipeInput): boolean {
  * Touch swipe → upward scroll intent (finger moves down). Mirror of
  * `isDownwardSwipe`; same slop / duration / vertical-dominance guards.
  */
-export function isUpwardSwipe(input: SwipeInput): boolean {
+export function isUpwardSwipe(input: SwipeInput, tuning?: SwipeTuning): boolean {
   const dy = input.startY - input.endY; // finger down = scroll up
   const dx = input.startX - input.endX;
   const travel = Math.max(Math.abs(dy), input.peakDistance ?? 0);
+  const minDistance = tuning?.minDistance ?? SWIPE_MIN_DISTANCE;
+  const minVelocity = tuning?.minVelocity ?? SWIPE_MIN_VELOCITY;
+  const maxDurationMs = tuning?.maxDurationMs ?? SWIPE_MAX_DURATION_MS;
   if (Math.abs(dy) < TOUCH_SLOP) return false;
-  if (dy > -SWIPE_MIN_DISTANCE) return false;
-  if (input.durationMs > SWIPE_MAX_DURATION_MS) return false;
-  if (travel / Math.max(1, input.durationMs) < SWIPE_MIN_VELOCITY) return false; // slow drag
+  if (dy > -minDistance) return false;
+  if (input.durationMs > maxDurationMs) return false;
+  if (travel / Math.max(1, input.durationMs) < minVelocity) return false; // slow drag
   if (Math.abs(dx) > Math.abs(dy) * AXIS_BIAS) return false;
   return true;
 }
@@ -117,6 +130,41 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
   if (target.isContentEditable) return true;
   return false;
+}
+
+/**
+ * Input originating from interactive controls (buttons, links, form controls,
+ * labelled widgets, or anything explicitly opted out) must never start or
+ * feed a section transition — those gestures belong to the control.
+ */
+export const INTERACTIVE_TARGET_SELECTOR = [
+  "a[href]",
+  "a[role='button']",
+  "button",
+  "input",
+  "textarea",
+  "select",
+  "summary",
+  "label",
+  "[role='button']",
+  "[role='link']",
+  "[role='checkbox']",
+  "[role='radio']",
+  "[role='switch']",
+  "[role='menuitem']",
+  "[role='tab']",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[data-no-transition]",
+].join(", ");
+
+/** Whether the event target sits inside an interactive control. */
+export function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  try {
+    return target.closest(INTERACTIVE_TARGET_SELECTOR) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**

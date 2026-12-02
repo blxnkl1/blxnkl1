@@ -977,6 +977,20 @@ html.narrative-glitch .narrative-canvas {
 
 /* Philosophy -------------------------------------------------------------- */
 
+/* Section 02 scroll distance. Desktop keeps its original 420svh height. */
+.narrative-philosophy {
+  height: 420svh;
+}
+
+/* Mobile-only refinement: trim the excessive empty travel while keeping the
+   100svh pinned stage and its spacing, so four principles still fit without
+   feeling compressed. Scroll-driven progress recalculates from live geometry. */
+@media (max-width: 900px), (pointer: coarse) {
+  .narrative-philosophy {
+    height: 300svh;
+  }
+}
+
 .narrative-philosophy-inner {
   position: absolute;
   inset-inline-start: var(--n-pad);
@@ -1398,6 +1412,16 @@ html.narrative-glitch .narrative-canvas {
   letter-spacing: -0.045em;
   line-height: 0.95;
   text-wrap: balance;
+}
+
+/* Mobile-only refinement: nudge the Section 08 text group slightly higher so
+   it sits more in the dark area with clearer separation from the green wave.
+   Typography, effects and the wave geometry are untouched; scaling with svh
+   keeps breathing room across mobile viewport heights. */
+@media (max-width: 900px), (pointer: coarse) {
+  .narrative-finale-inner {
+    inset-block-end: calc(var(--n-pad) * 2.8 + 32svh);
+  }
 }
 
 /* Header ------------------------------------------------------------------ */

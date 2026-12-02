@@ -153,7 +153,7 @@ export default function NarrativeSections({
         </div>
       </section>
 
-      <section id="philosophy" className="narrative-section narrative-pin narrative-philosophy" style={{ height: "420svh" }}>
+      <section id="philosophy" className="narrative-section narrative-pin narrative-philosophy">
         <div className="narrative-stage" data-narrative-stage="">
           <div className="narrative-philosophy-inner">
             <div className="narrative-rail" aria-hidden="true">

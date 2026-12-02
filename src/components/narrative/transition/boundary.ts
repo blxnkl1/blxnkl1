@@ -246,18 +246,21 @@ export function measureBoundary(boundary: CinematicBoundary, env: BoundaryGeomet
  * The gate is the measured interval between the source handoff (its stage
  * releases control) and the target entry (its content is actually visible):
  *
- *   down: [handoff − eps, entry − eps)   approaching the target's content
+ *   down: [handoff − openMargin − eps, entry − eps)   approaching target content
  *   up:   (handoff + eps, entry − eps)   returning across the same boundary
  *
- * Outside this interval normal scrolling applies — no indicator, no cinematic
- * transition, and no swallowed gesture.
+ * `openMarginPx` (default 0; non-zero on mobile) starts the downward gate
+ * earlier. Outside this interval normal scrolling applies — no indicator, no
+ * cinematic transition, and no swallowed gesture.
  */
 export function resolveGate(
   boundaries: readonly MeasuredBoundary[],
   scrollY: number,
+  openMarginPx = 0,
 ): BoundaryGate | null {
+  const openMargin = Number.isFinite(openMarginPx) ? Math.max(0, openMarginPx) : 0;
   for (const boundary of boundaries) {
-    const canGoDown = scrollY >= boundary.handoff - EDGE_EPS && scrollY < boundary.entry - ARRIVE_EPS;
+    const canGoDown = scrollY >= boundary.handoff - openMargin - EDGE_EPS && scrollY < boundary.entry - ARRIVE_EPS;
     const canGoUp = scrollY > boundary.handoff + ARRIVE_EPS && scrollY < boundary.entry - ARRIVE_EPS;
     if (canGoDown) {
       return { id: boundary.id, boundary, canGoDown, canGoUp };

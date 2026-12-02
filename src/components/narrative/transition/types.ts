@@ -40,6 +40,23 @@ export type TransitionPhase = "idle" | "converge" | "flow" | "disperse" | "await
  */
 export type TransitionDirection = 1 | -1;
 
+/**
+ * Section-transition lifecycle (interaction model), tracked separately from
+ * the particle `TransitionPhase`. Boundary-triggered:
+ *
+ *   NORMAL       user is interacting with the current section;
+ *   READY        a measured section boundary has been reached — the next
+ *                intentional directional input can start a transition;
+ *   TRANSITIONING the cinematic animation is running; duplicate triggers are
+ *                blocked and scroll input is taken control of;
+ *   COMPLETED    the next section has become active; readiness for the next
+ *                boundary is (re)initialized from fresh measured geometry.
+ *
+ * On mobile this is the single source of truth for triggering; desktop keeps
+ * its existing behavior and stays `NORMAL`.
+ */
+export type SectionTransitionState = "NORMAL" | "READY" | "TRANSITIONING" | "COMPLETED";
+
 /** Adaptive quality levels (matches requested vocabulary). */
 export type TransitionQuality = "high" | "medium" | "low";
 

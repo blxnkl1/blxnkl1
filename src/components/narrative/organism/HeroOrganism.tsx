@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { clamp, damp, easeOutCubic, smoothstep } from "../math";
-import type { NarrativeProgressRef } from "../scroll";
+import { isMobileViewport, type NarrativeProgressRef } from "../scroll";
 import type { SceneInput } from "../scene/useSceneInput";
 import {
   ORGANISM_PALETTES,
@@ -290,8 +290,17 @@ export default function HeroOrganism({
     // stop its draw call and all per-frame work entirely (Philosophy alone is
     // several screens long). Returning restores it from a clean state.
     const viewport = Math.max(1, progress.viewportHeight);
-    const heroOnScreen =
-      progress.viewportHeight > 0 ? 1 - smoothstep(0.92, 1.25, progress.scrollY / viewport) : 1;
+    // Mobile-only refinement: keep the particle object alive through
+    // Section 02 (Philosophy). The hero scroll-away fade is a desktop effect;
+    // on mobile the object stays fully visible while Section 02 is scrolled
+    // and is released only by `divisionsArrival` — i.e. the transition out of
+    // Section 02 (Section 03 entering) — not by leaving the first viewport.
+    // Visibility stays scoped to Hero → Section 02; it is never page-global.
+    const heroOnScreen = isMobileViewport()
+      ? 1
+      : progress.viewportHeight > 0
+        ? 1 - smoothstep(0.92, 1.25, progress.scrollY / viewport)
+        : 1;
     const visibility = (1 - smoothstep(0.15, 0.85, progress.divisionsArrival)) * heroOnScreen;
     const heroVisible = visibility > 0.02 && intro > 0.002;
 

@@ -21,6 +21,25 @@ export interface NarrativeProgress {
 
 export type NarrativeProgressRef = MutableRefObject<NarrativeProgress>;
 
+/**
+ * Mobile-only refinement breakpoint. Matches the existing narrative mobile
+ * CSS (`@media (max-width: 900px), (pointer: coarse)`); desktop (mouse, wide
+ * viewport) is never affected.
+ */
+export const MOBILE_BREAKPOINT_PX = 900;
+
+/** Whether the current viewport is a mobile / touch layout. */
+export function isMobileViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.innerWidth <= MOBILE_BREAKPOINT_PX) return true;
+  if (typeof window.matchMedia !== "function") return false;
+  try {
+    return window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
+
 export function createNarrativeProgress(): NarrativeProgress {
   return {
     philosophy: 0,

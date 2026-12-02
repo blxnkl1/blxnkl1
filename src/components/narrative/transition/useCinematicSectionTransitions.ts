@@ -2,19 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MutableRefObject } from "react";
-import type { CinematicBoundary, CinematicTransitionState, TransitionDirection } from "./types";
+import type { CinematicBoundary, CinematicTransitionState, SectionTransitionState, TransitionDirection } from "./types";
 import { createCinematicTransitionState } from "./types";
 import { CinematicTransitionController } from "./transitionController";
 import { resolveTransitionQuality, qualityProfile } from "./quality";
 import { viewportAspect } from "./flowStream";
 import { isCinematicBoundary } from "./transitions";
 import { clamp } from "../math";
+import { isMobileViewport } from "../scroll";
 import {
   TOUCH_INTENT_DISTANCE,
   isDownwardKey,
   isDownwardSwipe,
   isDownwardWheel,
   isEditableTarget,
+  isInteractiveTarget,
   isScrollableTouchTarget,
   isUpwardKey,
   isUpwardSwipe,
@@ -30,6 +32,20 @@ import {
   type BoundaryGate,
   type MeasuredBoundary,
 } from "./boundary";
+
+/**
+ * Internal lifecycle snapshot. `boundaryId`/`canGoDown`/`canGoUp` are only
+ * meaningful in `READY`/`TRANSITIONING`; `COMPLETED` is transient — readiness
+ * is recomputed from fresh measured geometry immediately afterwards.
+ */
+interface MobileTransitionLifecycle {
+  state: SectionTransitionState;
+  boundaryId: string | null;
+  canGoDown: boolean;
+  canGoUp: boolean;
+}
+
+const NORMAL_LIFECYCLE: MobileTransitionLifecycle = { state: "NORMAL", boundaryId: null, canGoDown: false, canGoUp: false };
 
 /** Beyond controller watchdog (wall clock). */
 const WATCHDOG_MARGIN_MS = 3000;
@@ -70,6 +86,12 @@ export interface CinematicSectionTransitionsApi {
   transitioning: boolean;
   /** Explicit direction of the active transition. */
   activeDirection: TransitionDirection | null;
+  /**
+   * Section-transition lifecycle. On mobile this reflects the boundary-triggered
+   * state machine (NORMAL → READY → TRANSITIONING → COMPLETED → NORMAL/READY);
+   * desktop stays NORMAL (existing behavior unchanged).
+   */
+  transitionState: SectionTransitionState;
   trigger: (id: string, direction?: TransitionDirection) => void;
   measure: () => void;
 }
@@ -176,6 +198,17 @@ function chapterFromTops(
  *     scroll input restored AND idle; plus a reliable watchdog + safe fallback;
  *   - original scrolling configuration is restored; scroll is never left locked.
  */
+/**
+ * Boundary-triggered model: readiness comes from ACTUAL measured section
+ * geometry (`handoff` + section size/viewport; `EDGE_EPS` inside `resolveGate`
+ * absorbs sub-pixel rounding), never from an accumulated scroll distance,
+ * gesture magnitude, or velocity threshold. No open-margin; no empty
+ * intermediate region is required. Identical on mobile and desktop (0).
+ */
+function gateOpenMargin(): number {
+  return 0;
+}
+
 export function useCinematicSectionTransitions(options: UseCinematicSectionTransitionsOptions): CinematicSectionTransitionsApi {
   const { boundaries, reducedMotion, disabled, particleCount, onTransitioningChange } = options;
 
@@ -215,6 +248,11 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   const [activeBoundaryId, setActiveBoundaryId] = useState<string | null>(null);
   const [activeDirection, setActiveDirection] = useState<TransitionDirection | null>(null);
   const [transitioning, setTransitioning] = useState(false);
+
+  // ---- explicit section-transition state machine (mobile boundary-triggered) ----
+  /** Current lifecycle state; single source of truth for mobile triggering. */
+  const lifecycleRef = useRef<MobileTransitionLifecycle>(NORMAL_LIFECYCLE);
+  const [transitionState, setTransitionState] = useState<SectionTransitionState>("NORMAL");
 
   // ---- stable scroll lock (idempotent): single scroll driver, kill competitors ----
   const lockScroll = useCallback(() => {
@@ -303,6 +341,47 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     sectionTopsRef.current = Array.from(tops, ([id, top]) => ({ id, top })).sort((a, b) => a.top - b.top);
   }, []);
 
+  /** Write lifecycle ref + mirror the (stable) state for consumers. */
+  const setLifecycle = useCallback((next: MobileTransitionLifecycle) => {
+    lifecycleRef.current = next;
+    setTransitionState((current) => (current === next.state ? current : next.state));
+  }, []);
+
+  /**
+   * Recompute the explicit transition state from ACTUAL scroll position +
+   * measured section geometry. Mobile-only; desktop stays `NORMAL`.
+   *
+   *   active transition         → TRANSITIONING
+   *   measured boundary reached → READY (+ which directions are travelable)
+   *   otherwise                 → NORMAL
+   *
+   * Readiness uses the same `resolveGate` as triggering (no arbitrary
+   * scroll-delta; no accumulated distance; no velocity). Safe to call on any
+   * scroll / resize / layout / completion event; idempotent.
+   */
+  const updateMobileLifecycle = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (!isMobileViewport()) {
+      if (lifecycleRef.current.state !== "NORMAL") setLifecycle(NORMAL_LIFECYCLE);
+      return;
+    }
+    if (activeRef.current) {
+      setLifecycle({
+        state: "TRANSITIONING",
+        boundaryId: activeBoundaryRef.current?.id ?? lifecycleRef.current.boundaryId,
+        canGoDown: false,
+        canGoUp: false,
+      });
+      return;
+    }
+    const gate = resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin());
+    if (gate) {
+      setLifecycle({ state: "READY", boundaryId: gate.id, canGoDown: gate.canGoDown, canGoUp: gate.canGoUp });
+    } else {
+      setLifecycle(NORMAL_LIFECYCLE);
+    }
+  }, [setLifecycle]);
+
   /** Recompute a live boundary's stops (resize / layout) without losing identity. */
   const refreshBoundary = useCallback(
     (id: string): MeasuredBoundary | null => {
@@ -372,9 +451,32 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       } catch {
         /* measurement can't block cleanup */
       }
+      // State machine: TRANSITIONING → COMPLETED → re-initialize readiness
+      // for the next section from fresh measured geometry (scroll is already
+      // restored at the destination above). Never left stuck in TRANSITIONING.
+      if (isMobileViewport()) {
+        setLifecycle({ state: "COMPLETED", boundaryId: null, canGoDown: false, canGoUp: false });
+        try {
+          updateMobileLifecycle();
+        } catch {
+          setLifecycle(NORMAL_LIFECYCLE);
+        }
+      }
       notify(false); // consumer callback LAST + deferred + wrapped
     },
-    [cancelFrame, clearAckWatchdog, clearWatchdog, destinationForBoundary, measure, notify, refreshBoundary, snapToDestination, unlockScroll],
+    [
+      cancelFrame,
+      clearAckWatchdog,
+      clearWatchdog,
+      destinationForBoundary,
+      measure,
+      notify,
+      refreshBoundary,
+      setLifecycle,
+      snapToDestination,
+      unlockScroll,
+      updateMobileLifecycle,
+    ],
   );
 
   const endTransition = useCallback(() => release(true), [release]);
@@ -608,7 +710,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       // Only a gate that is actually open right now may be triggered, and only
       // in a direction that gate allows. Shared `resolveGate` — exactly the
       // same measured geometry navigation uses.
-      const gate = resolveGate(boundariesRef.current, scrollY);
+      const gate = resolveGate(boundariesRef.current, scrollY, gateOpenMargin());
       if (!gate || gate.id !== id) return;
       const direction: TransitionDirection = directionOverride ?? (gate.canGoDown ? 1 : -1);
       if (direction === 1 && !gate.canGoDown) return;
@@ -630,6 +732,11 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       activeRef.current = true; // claim the lock
       activeBoundaryRef.current = boundary;
       directionRef.current = direction;
+      // State machine: READY → TRANSITIONING. `activeRef` already blocks any
+      // duplicate trigger; gesture state is reset by callers.
+      if (isMobileViewport()) {
+        setLifecycle({ state: "TRANSITIONING", boundaryId: id, canGoDown: false, canGoUp: false });
+      }
 
       try {
         const nav = navigator as Navigator & { deviceMemory?: number };
@@ -700,7 +807,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         release(true);
       }
     },
-    [armWatchdog, endTransition, lockScroll, measure, notify, release, runFrame],
+    [armWatchdog, endTransition, lockScroll, measure, notify, release, runFrame, setLifecycle],
   );
 
   // ---- sync props into refs (no render-time writes) ----
@@ -730,13 +837,53 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    /**
+     * MOBILE boundary-triggered trigger check. Readiness comes ONLY from
+     * measured section geometry + actual scroll position (state `READY`); the
+     * first intentional movement matching the intended direction triggers.
+     * No minimum distance, no velocity, no second gesture. Returns true when
+     * a transition was started.
+     */
+    const mobileDirectionalTrigger = (
+      direction: TransitionDirection,
+      event: { cancelable: boolean; preventDefault: () => void },
+      target: EventTarget | null,
+    ): boolean => {
+      if (disabledRef.current) return false;
+      // Never let controls or nested scrollable regions start a transition.
+      if (isInteractiveTarget(target) || isScrollableTouchTarget(target)) return false;
+      // Fresh measurements + actual scroll position; controller must be READY.
+      updateMobileLifecycle();
+      const lifecycle = lifecycleRef.current;
+      if (lifecycle.state !== "READY") return false;
+      const id = lifecycle.boundaryId;
+      if (!id) return false;
+      // Only trigger when the movement direction matches the intended one.
+      if (direction === 1 ? !lifecycle.canGoDown : !lifecycle.canGoUp) return false;
+      if (event.cancelable) event.preventDefault();
+      trigger(id, direction);
+      return true;
+    };
+
     const onWheel = (event: WheelEvent) => {
       if (activeRef.current) {
         event.preventDefault(); // swallow repeats; can't skip sections; input taken control
         return;
       }
       if (disabledRef.current) return;
-      const gate = resolveGate(boundariesRef.current, readScrollY());
+
+      // ---- MOBILE: boundary-triggered; direction only, no minimum magnitude ----
+      if (isMobileViewport()) {
+        // Horizontal-dominated wheel and zero vertical delta are not intent.
+        if (event.deltaY === 0) return;
+        if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+        const direction: TransitionDirection = event.deltaY > 0 ? 1 : -1;
+        mobileDirectionalTrigger(direction, event, event.target);
+        return;
+      }
+
+      // ---- DESKTOP (unchanged) ----
+      const gate = resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin());
       if (!gate) return;
 
       if (gate.canGoDown && isDownwardWheel(event.deltaY, event.deltaX)) {
@@ -753,6 +900,8 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (isEditableTarget(event.target)) return;
+      // Ignore key input originating from interactive controls on mobile.
+      if (isMobileViewport() && isInteractiveTarget(event.target)) return;
 
       if (activeRef.current) {
         if (SCROLL_KEYS.has(event.key)) event.preventDefault(); // scroll input taken control
@@ -761,7 +910,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       if (disabledRef.current) return;
       if (event.repeat) return; // keyboard auto-repeat cannot re-trigger / skip
 
-      const gate = resolveGate(boundariesRef.current, readScrollY());
+      const gate = resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin());
       if (!gate) return;
       const id = gate.id;
 
@@ -796,6 +945,8 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     let touchClaimed = false;
     /** Largest vertical displacement seen during the gesture. */
     let touchPeak = 0;
+    /** True when this gesture began on an excluded target (control / nested scroller). */
+    let touchExcluded = false;
 
     const resetTouch = () => {
       touchTracking = false;
@@ -803,6 +954,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       touchVertical = false;
       touchClaimed = false;
       touchPeak = 0;
+      touchExcluded = false;
     };
 
     const onTouchStart = (event: TouchEvent) => {
@@ -810,12 +962,21 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         resetTouch();
         return;
       }
+      const mobile = isMobileViewport();
       // Gestures inside a card/list that scrolls on its own belong to it.
-      if (isEditableTarget(event.target) || isScrollableTouchTarget(event.target)) {
+      // MOBILE additionally ignores touches on buttons, links, form controls.
+      const excluded =
+        isEditableTarget(event.target) ||
+        isScrollableTouchTarget(event.target) ||
+        (mobile && isInteractiveTarget(event.target));
+      if (excluded) {
         resetTouch();
+        // Remember exclusion so later touchmove/touchend in this gesture can't trigger.
+        touchExcluded = true;
         return;
       }
       const t = event.touches[0];
+      // MOBILE + desktop: touchstart ONLY records the initial contact position.
       touchStartX = t.clientX;
       touchStartY = t.clientY;
       touchLastX = t.clientX;
@@ -825,8 +986,9 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       touchVertical = false;
       touchClaimed = false;
       touchPeak = 0;
-      // Arm from the position where the gesture *begins*.
-      touchArmed = touchTracking ? resolveGate(boundariesRef.current, readScrollY()) : null;
+      touchExcluded = false;
+      // Arm from the position where the gesture *begins* (desktop path only).
+      touchArmed = touchTracking && !mobile ? resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin()) : null;
     };
 
     // Native scrolling stays untouched until a gesture proves itself vertical
@@ -838,10 +1000,24 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       }
       if (!touchTracking || event.touches.length !== 1) return;
       const t = event.touches[0];
+      const dx = t.clientX - touchStartX;
+      const dy = t.clientY - touchStartY;
+
+      // ---- MOBILE: trigger on FIRST intentional directional move when READY ----
+      if (isMobileViewport()) {
+        if (touchExcluded) return;
+        // A tap without movement must not trigger; horizontal-dominated ignored.
+        if (dx === 0 && dy === 0) return;
+        if (dy === 0) return; // no vertical intent
+        if (Math.abs(dy) < Math.abs(dx)) return; // horizontal-dominated
+        const direction: TransitionDirection = dy < 0 ? 1 : -1; // finger up → scroll down
+        if (mobileDirectionalTrigger(direction, event, event.target)) resetTouch();
+        return;
+      }
+
+      // ---- DESKTOP touch (unchanged) ----
       touchLastX = t.clientX;
       touchLastY = t.clientY;
-      const dx = touchLastX - touchStartX;
-      const dy = touchLastY - touchStartY;
       const absY = Math.abs(dy);
       touchPeak = Math.max(touchPeak, absY);
       if (!touchVertical && absY >= TOUCH_INTENT_DISTANCE) {
@@ -863,10 +1039,18 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     };
 
     const onTouchEnd = (event: TouchEvent) => {
-      if (activeRef.current || !touchTracking || disabledRef.current) {
+      if (activeRef.current || !touchTracking || disabledRef.current || touchExcluded) {
         resetTouch();
         return;
       }
+
+      // ---- MOBILE: transitions trigger on touchmove, never on touchend/tap ----
+      if (isMobileViewport()) {
+        resetTouch();
+        return;
+      }
+
+      // ---- DESKTOP touch swipe classification (unchanged) ----
       touchTracking = false;
       const startGate = touchArmed;
       const t = event.changedTouches[0];
@@ -881,7 +1065,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       // before a gate and carried into it must still be recognised, exactly
       // like a wheel tick delivered at the gate. Fall back to the gate armed at
       // touchstart (claimed gestures do not move the viewport at all).
-      const gate = resolveGate(boundariesRef.current, readScrollY()) ?? startGate;
+      const gate = resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin()) ?? startGate;
       if (!gate) return;
       const input = {
         startX: touchStartX,
@@ -901,7 +1085,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     };
 
     const onTouchCancel = () => {
-      resetTouch();
+      resetTouch(); // never leave stale gesture state
     };
 
     window.addEventListener("wheel", onWheel, { passive: false });
@@ -919,7 +1103,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       window.removeEventListener("touchend", onTouchEnd);
       window.removeEventListener("touchcancel", onTouchCancel);
     };
-  }, [trigger]);
+  }, [trigger, updateMobileLifecycle]);
 
   // ---- resize + measure + visibility ----
   useEffect(() => {
@@ -931,6 +1115,8 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       resizeRafRef.current = requestAnimationFrame(() => {
         resizeRafRef.current = 0;
         measure();
+        // Viewport/layout changed: re-derive boundary readiness safely.
+        updateMobileLifecycle();
         if (activeRef.current) {
           const aspect = viewportAspect(window.innerWidth, window.innerHeight);
           transitionRef.current.aspect = aspect;
@@ -968,6 +1154,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         }
       } else {
         measure();
+        updateMobileLifecycle();
       }
     };
 
@@ -977,14 +1164,24 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     };
     const onPageShow = () => safeComplete();
 
+    // Boundary-triggered readiness tracks ACTUAL scroll position; the gate is
+    // recomputed from measured geometry on every scroll tick (no scroll-distance
+    // accumulation). While TRANSITIONING, scrolls are controller-driven and
+    // keep the state machine in TRANSITIONING.
+    const onScroll = () => updateMobileLifecycle();
+
     measure();
+    updateMobileLifecycle();
     const raf = requestAnimationFrame(() => {
       measure();
+      updateMobileLifecycle();
     });
     const timeout = window.setTimeout(() => {
       measure();
+      updateMobileLifecycle();
     }, 400);
 
+    window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
     window.addEventListener("pageshow", onPageShow);
@@ -1001,13 +1198,14 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       if (resizeRafRef.current) cancelAnimationFrame(resizeRafRef.current);
       resizeRafRef.current = 0;
       window.clearTimeout(timeout);
+      window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
       window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("visibilitychange", onVisibility);
       ro?.disconnect();
     };
-  }, [armAckWatchdog, finishFallback, measure, release]);
+  }, [armAckWatchdog, finishFallback, measure, release, updateMobileLifecycle]);
 
   // react to disabled changes; complete + release any lock
   useEffect(() => {
@@ -1046,10 +1244,11 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       activeBoundaryId,
       transitioning,
       activeDirection,
+      transitionState,
       trigger,
       measure,
     }),
-    [activeBoundaryId, transitioning, activeDirection, trigger, measure],
+    [activeBoundaryId, transitioning, activeDirection, transitionState, trigger, measure],
   );
 }
 

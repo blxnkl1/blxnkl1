@@ -42,8 +42,8 @@
     "semantic_hash": ""
   },
   "next-env.d.ts": {
-    "mtime": 1796166081.5575197,
-    "seen": 1796166104.146239,
+    "mtime": 1796243235.0748315,
+    "seen": 1796244502.23514,
     "ast_hash": "2a74d3909800ca5467fa83b0ab4a4890",
     "semantic_hash": ""
   },
@@ -198,9 +198,9 @@
     "semantic_hash": ""
   },
   "src/components/layout/SiteFooter.tsx": {
-    "mtime": 1796165212.9280741,
-    "seen": 1796165409.472231,
-    "ast_hash": "e886bc53c27281b36a10ae309297ce57",
+    "mtime": 1796229486.6070485,
+    "seen": 1796240391.477908,
+    "ast_hash": "612699484c1ab7ade008d50d71c9c061",
     "semantic_hash": ""
   },
   "src/components/layout/SiteHeader.tsx": {
@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/NarrativeExperience.tsx": {
-    "mtime": 1796163598.252687,
-    "seen": 1796163667.6199281,
-    "ast_hash": "3ce75fc76f260c2424af06da2b9c27ba",
+    "mtime": 1796229384.9764497,
+    "seen": 1796240391.477912,
+    "ast_hash": "2588393ed236d613e8d93621eac624bb",
     "semantic_hash": ""
   },
   "src/components/narrative/NarrativeHeader.tsx": {
@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/NarrativeSections.tsx": {
-    "mtime": 1796162812.0516658,
-    "seen": 1796163018.490581,
-    "ast_hash": "ef22638d51234c7715c6d6643a3eebcb",
+    "mtime": 1796239837.6343262,
+    "seen": 1796240391.4779148,
+    "ast_hash": "5f3230f30e43df12535ab24510c33e4a",
     "semantic_hash": ""
   },
   "src/components/narrative/math.ts": {
@@ -282,15 +282,15 @@
     "semantic_hash": ""
   },
   "src/components/narrative/scene/Galaxy.tsx": {
-    "mtime": 1796145509.0955381,
-    "seen": 1796163018.490587,
-    "ast_hash": "5d441c7f6e560a232844d54f674277e2",
+    "mtime": 1796214651.3526573,
+    "seen": 1796240391.477921,
+    "ast_hash": "219016872025919df0349a0dfa3e1d35",
     "semantic_hash": ""
   },
   "src/components/narrative/scene/SceneCanvas.tsx": {
-    "mtime": 1796068836.1944966,
-    "seen": 1796072583.4909399,
-    "ast_hash": "8a4617157ee17c123c9cd13f0132fdbc",
+    "mtime": 1796231263.8159587,
+    "seen": 1796240391.477922,
+    "ast_hash": "b873c557296659652c262bc1e7ce0c95",
     "semantic_hash": ""
   },
   "src/components/narrative/scene/Terrain.tsx": {
@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/scene/shaders.ts": {
-    "mtime": 1796161950.2667859,
-    "seen": 1796163018.4905899,
-    "ast_hash": "822f9088cc55d2962527d8f92d35513d",
+    "mtime": 1796214656.635345,
+    "seen": 1796240391.477924,
+    "ast_hash": "81c9c606068b7f20d52feddb5566d8ae",
     "semantic_hash": ""
   },
   "src/components/narrative/scene/useSceneInput.ts": {
@@ -318,9 +318,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/scroll.ts": {
-    "mtime": 1795826659.4082823,
-    "seen": 1795901927.455625,
-    "ast_hash": "931144e5eba552f382519b3869ac8cbe",
+    "mtime": 1796239770.5419912,
+    "seen": 1796240391.4779258,
+    "ast_hash": "6f69cd8433a375bd58e1cfc0af3b6648",
     "semantic_hash": ""
   },
   "src/components/projects/ProjectExplorer.tsx": {
@@ -414,9 +414,9 @@
     "semantic_hash": ""
   },
   "src/components/visual/ParticleField.tsx": {
-    "mtime": 1795965866.4747462,
-    "seen": 1796072583.4909608,
-    "ast_hash": "4c6120127561be7f8f55f5165bffddb2",
+    "mtime": 1796216514.4315276,
+    "seen": 1796240391.477943,
+    "ast_hash": "ecd58fd8b6920b42ad9c4431e1bbd82c",
     "semantic_hash": ""
   },
   "src/components/visual/shapes.ts": {
@@ -624,21 +624,21 @@
     "semantic_hash": ""
   },
   "src/components/narrative/organism/HeroOrganism.tsx": {
-    "mtime": 1796057814.8241045,
-    "seen": 1796072583.490935,
-    "ast_hash": "743bbc8d0a52f1d74690c6e3001de174",
+    "mtime": 1796239805.7577727,
+    "seen": 1796240391.477917,
+    "ast_hash": "a53b198081b8f52f63e9c0f093f98527",
     "semantic_hash": ""
   },
   "src/components/narrative/organism/organismConfig.ts": {
-    "mtime": 1796059714.5060005,
-    "seen": 1796072583.490936,
-    "ast_hash": "b934dbc6516aaf15e410c286f397a8fc",
+    "mtime": 1796228715.9753127,
+    "seen": 1796240391.477918,
+    "ast_hash": "f6835d5727bf084325a3d351d3574473",
     "semantic_hash": ""
   },
   "src/components/narrative/organism/organismShaders.ts": {
-    "mtime": 1796058376.2098079,
-    "seen": 1796072583.490937,
-    "ast_hash": "c503f50c3b614a3f390b436dca97068c",
+    "mtime": 1796228776.6139219,
+    "seen": 1796240391.477918,
+    "ast_hash": "a2a93b14ec96d24fd621be85a7142c83",
     "semantic_hash": ""
   },
   "src/components/narrative/organism/organismTrail.ts": {
@@ -648,9 +648,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/transition/gesture.ts": {
-    "mtime": 1796082084.7916353,
-    "seen": 1796084932.4191282,
-    "ast_hash": "cbc84865f1cc4b61eb9f7b5f1196f883",
+    "mtime": 1796244253.5065145,
+    "seen": 1796244502.2351842,
+    "ast_hash": "93516d45bf74db17e1aa0a541ad1f642",
     "semantic_hash": ""
   },
   "src/components/narrative/transition/quality.ts": {
@@ -660,9 +660,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/transition/transitionController.ts": {
-    "mtime": 1796145562.601817,
-    "seen": 1796163018.490596,
-    "ast_hash": "e3d657c951e254d1b5b3958eb3280ea0",
+    "mtime": 1796228052.1347575,
+    "seen": 1796240391.4779289,
+    "ast_hash": "1a2f77eff91fe07520ac43411dfe2c9f",
     "semantic_hash": ""
   },
   "src/components/narrative/transition/transitions.ts": {
@@ -672,21 +672,21 @@
     "semantic_hash": ""
   },
   "src/components/narrative/transition/types.ts": {
-    "mtime": 1796145615.7952478,
-    "seen": 1796163018.490597,
-    "ast_hash": "d35309d6506e54bf4985a7ceff64e61b",
+    "mtime": 1796242375.1029065,
+    "seen": 1796244502.235187,
+    "ast_hash": "90bb8e5c0da726a80684df4074d0e481",
     "semantic_hash": ""
   },
   "src/components/narrative/transition/useCinematicSectionTransitions.ts": {
-    "mtime": 1796147933.6446881,
-    "seen": 1796163018.490598,
-    "ast_hash": "06d1e589e268fb7ac661632563655982",
+    "mtime": 1796243855.037694,
+    "seen": 1796244502.235187,
+    "ast_hash": "9a475e669347ea635e37c3321accfd6b",
     "semantic_hash": ""
   },
   "src/components/narrative/transition/boundary.ts": {
-    "mtime": 1796143836.5398798,
-    "seen": 1796163018.490592,
-    "ast_hash": "6e88a8a577e28790f67dd17a37571e2e",
+    "mtime": 1796244253.50694,
+    "seen": 1796244502.235182,
+    "ast_hash": "46a39aa7688fec8f049868cfc6c4c0a5",
     "semantic_hash": ""
   },
   "src/components/narrative/transition/flowStream.ts": {
@@ -723,6 +723,18 @@
     "mtime": 1796157543.421363,
     "seen": 1796163018.4906392,
     "ast_hash": "04ab0b022e70e8e5b97d6e9e1f81352e",
+    "semantic_hash": ""
+  },
+  "src/lib/renderQuality.ts": {
+    "mtime": 1796215186.695888,
+    "seen": 1796240391.477959,
+    "ast_hash": "5fe09ede9bc7424606a6e31da02d8281",
+    "semantic_hash": ""
+  },
+  "scripts/check-transition-state.mjs": {
+    "mtime": 1796244428.154075,
+    "seen": 1796244502.2351449,
+    "ast_hash": "59eab88f6ad0586fc95523013ce5a1bd",
     "semantic_hash": ""
   },
   "package-lock.json": {
