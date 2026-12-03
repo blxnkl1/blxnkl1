@@ -42,13 +42,29 @@ export interface RenderQualitySignals {
 
 let webglSupport: boolean | null = null;
 
-/** One-time WebGL probe, shared by every consumer. */
+/**
+ * One-time WebGL probe, shared by every consumer.
+ *
+ * The probe context is released immediately. iOS Safari caps the number of
+ * live WebGL contexts per page; leaking one probe context per probe (and one
+ * per consumer) silently drops the OLDEST context — which is the live scene
+ * canvas, leaving a frozen or blank backdrop with apparently "missing"
+ * animation. One cached probe + explicit release keeps the scene's context.
+ */
 export function detectWebglSupport(): boolean {
   if (webglSupport !== null) return webglSupport;
   if (typeof document === "undefined") return true;
   try {
     const probe = document.createElement("canvas");
-    webglSupport = Boolean(probe.getContext("webgl2") ?? probe.getContext("webgl"));
+    const context = probe.getContext("webgl2") ?? probe.getContext("webgl");
+    webglSupport = Boolean(context);
+    if (context) {
+      try {
+        context.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* best effort: the probe canvas is discarded anyway */
+      }
+    }
   } catch {
     webglSupport = false;
   }

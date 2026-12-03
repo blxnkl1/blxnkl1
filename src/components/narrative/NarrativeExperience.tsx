@@ -14,7 +14,14 @@ import NarrativeLoader from "./NarrativeLoader";
 import NarrativeMenu from "./NarrativeMenu";
 import NarrativeScene from "./NarrativeScene";
 import NarrativeSections from "./NarrativeSections";
-import { createNarrativeProgress } from "./scroll";
+import { createNarrativeProgress, isMobileViewport } from "./scroll";
+import {
+  activeSectionIndex,
+  measureSectionGeometry,
+  sectionArrival,
+  sectionProgress,
+  type SectionGeometrySnapshot,
+} from "./sectionGeometry";
 import { useCinematicSectionTransitions } from "@/components/narrative/transition/useCinematicSectionTransitions";
 import { CINEMATIC_TRANSITIONS } from "@/components/narrative/transition/transitions";
 
@@ -42,6 +49,13 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const [reduceMotion, setReduceMotion] = useState(false);
   const [ready, setReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  /**
+   * True while a menu selection is smooth-scrolling to its chapter. Boundary
+   * detection is paused for that window: a deliberate jump across sections is
+   * not a boundary entry and must not be arrested or converted into a
+   * cinematic transition midway.
+   */
+  const [navigating, setNavigating] = useState(false);
   const [chapter, setChapter] = useState(0);
   const [activePhilosophy, setActivePhilosophy] = useState(-1);
   const [activeDivision, setActiveDivision] = useState(0);
@@ -59,16 +73,25 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const projectCaptionRef = useRef<HTMLElement>(null);
   const projectDotsRef = useRef<HTMLElement>(null);
   const finaleInnerRef = useRef<HTMLElement>(null);
+  const finaleCueRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   const chapterRef = useRef(0);
+  /** Mobile: section indicator is gated on the transition state machine. */
+  const transitioningRef = useRef(false);
+  /** Recompute chapter after a transition ends (set by the scroll effect). */
+  const chapterRecomputeRef = useRef<(() => void) | null>(null);
   const philosophyRef = useRef(-1);
   const divisionRef = useRef(0);
   const projectRef = useRef(0);
   const reduceRef = useRef(false);
   const footerInViewRef = useRef(false);
   const footerTopRef = useRef<number | null>(null);
-  const sectionsRef = useRef<Record<string, { top: number; height: number }>>({});
+  /**
+   * Shared section geometry (same model the transition boundaries use). One
+   * measurement pass per update; progress and boundaries can never diverge.
+   */
+  const geometryRef = useRef<SectionGeometrySnapshot | null>(null);
 
   /** Read the saved motion preference, or fall back to the system setting. */
   useEffect(() => {
@@ -113,12 +136,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     let frame = 0;
 
     const measure = () => {
-      SECTION_IDS.forEach((id) => {
-        const element = document.getElementById(id);
-        if (!element) return;
-        const rect = element.getBoundingClientRect();
-        sectionsRef.current[id] = { top: rect.top + window.scrollY, height: rect.height };
-      });
+      geometryRef.current = measureSectionGeometry(SECTION_IDS, { order: SECTION_IDS });
       // The footer sits outside this component, so its boundary is measured
       // directly. It marks the end of the narrative chrome's scroll lifecycle.
       const footer = document.getElementById("site-footer");
@@ -126,15 +144,13 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     };
 
     const progressOf = (id: string, scrollY: number, viewport: number) => {
-      const section = sectionsRef.current[id];
-      if (!section) return 0;
-      return clamp((scrollY - section.top) / Math.max(1, section.height - viewport));
+      const section = geometryRef.current?.byId.get(id);
+      return section ? sectionProgress(section, scrollY, viewport) : 0;
     };
 
     const arrivalOf = (id: string, scrollY: number, viewport: number) => {
-      const section = sectionsRef.current[id];
-      if (!section) return 0;
-      return clamp((scrollY + viewport - section.top) / viewport);
+      const section = geometryRef.current?.byId.get(id);
+      return section ? sectionArrival(section, scrollY, viewport) : 0;
     };
 
     const update = () => {
@@ -152,14 +168,13 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
       progress.finaleArrival = arrivalOf("finale", scrollY, viewport);
       progress.reducedMotion = reduceRef.current;
 
-      // Chapter
-      const midpoint = scrollY + viewport * 0.5;
-      let current = 0;
-      SECTION_IDS.forEach((id, index) => {
-        const section = sectionsRef.current[id];
-        if (section && midpoint >= section.top) current = index;
-      });
-      if (current !== chapterRef.current) {
+      // Chapter — the same midpoint rule as the transition lifecycle's
+      // completion check, from the same measured snapshot.
+      const sections = geometryRef.current?.sections ?? [];
+      const current = sections.length > 0 ? activeSectionIndex(sections, scrollY, viewport) : 0;
+      if (current !== chapterRef.current && !(isMobileViewport() && transitioningRef.current)) {
+        // Mobile: advance the section indicator in sync with the transition
+        // state machine; never advance independently while TRANSITIONING.
         chapterRef.current = current;
         setChapter(current);
       }
@@ -227,9 +242,21 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
           : String(smoothstep(0.55, 0.95, progress.finaleArrival));
       }
 
-      // Dock progress
+      // Section 08's closing cue. It is part of the section, so it is driven by
+      // Section 08's own measured progress and appears only as the section's
+      // pinned travel runs out. Once the footer owns the viewport it yields with
+      // the rest of the section: the cue must never be read as footer chrome.
+      const finale = geometryRef.current?.byId.get("finale");
+      if (finaleCueRef.current) {
+        const finaleProgress = finale ? sectionProgress(finale, scrollY, viewport) : 0;
+        finaleCueRef.current.style.opacity = footerVisible
+          ? "0"
+          : String(smoothstep(0.72, 0.9, finaleProgress));
+      }
+
+      // Dock progress (same measured scroll range as the boundary model)
       if (barRef.current) {
-        const scrollable = document.documentElement.scrollHeight - viewport;
+        const scrollable = geometryRef.current?.maxScroll ?? document.documentElement.scrollHeight - viewport;
         barRef.current.style.width = `${clamp(scrollY / Math.max(1, scrollable)) * 100}%`;
       }
 
@@ -242,10 +269,11 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
       }
 
       // Pause the WebGL scene while the Research + About panels fully cover it.
-      const research = sectionsRef.current.research;
-      const about = sectionsRef.current.about;
+      const research = geometryRef.current?.byId.get("research");
+      const about = geometryRef.current?.byId.get("about");
       const covered =
-        Boolean(research && about) &&
+        research !== undefined &&
+        about !== undefined &&
         scrollY >= research.top - 2 &&
         scrollY + viewport <= about.top + about.height + 2;
       setSceneActive(!covered && document.visibilityState !== "hidden");
@@ -254,6 +282,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     const requestUpdate = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    chapterRecomputeRef.current = requestUpdate;
 
     const onVisibility = () => requestUpdate();
 
@@ -283,6 +312,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
     }
 
     return () => {
+      chapterRecomputeRef.current = null;
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener("scroll", requestUpdate);
       window.removeEventListener("resize", onResize);
@@ -314,8 +344,23 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const cinematic = useCinematicSectionTransitions({
     boundaries: CINEMATIC_TRANSITIONS,
     reducedMotion: reduceMotion,
-    disabled: menuOpen || !ready,
+    disabled: menuOpen || navigating || !ready,
   });
+
+  useEffect(() => {
+    if (!navigating) return;
+    const timer = window.setTimeout(() => setNavigating(false), reduceRef.current ? 400 : 1400);
+    return () => window.clearTimeout(timer);
+  }, [navigating]);
+
+
+  useEffect(() => {
+    transitioningRef.current = cinematic.transitioning;
+    if (!cinematic.transitioning) {
+      // Re-derive the chapter from fresh scroll position once TRANSITIONING ends.
+      chapterRecomputeRef.current?.();
+    }
+  }, [cinematic.transitioning]);
 
   /** Glitch burst on chapter change (disabled under reduced motion). */
   useEffect(() => {
@@ -355,6 +400,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
   const handleMenuSelect = useCallback(
     (id: ChapterId) => {
       setMenuOpen(false);
+      setNavigating(true);
       const element = document.getElementById(id);
       element?.scrollIntoView({ behavior: reduceRef.current ? "auto" : "smooth", block: "start" });
     },
@@ -428,6 +474,7 @@ export default function NarrativeExperience({ locale, content }: NarrativeExperi
           projectCaptionRef={projectCaptionRef}
           projectDotsRef={projectDotsRef}
           finaleInnerRef={finaleInnerRef}
+          finaleCueRef={finaleCueRef}
         />
       </main>
 

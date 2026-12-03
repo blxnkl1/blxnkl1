@@ -14,6 +14,18 @@ export interface CinematicBoundary {
   from: string;
   /** id of the section the user is entering. */
   to: string;
+  /**
+   * Start the transition at the measured reveal of the target's own visual
+   * surface instead of at the source's stage handoff.
+   *
+   * Needed when the target's surface (Section 05's glass panel) is a hard visual
+   * boundary that sits a whole viewport beyond the source's handoff: starting at
+   * the handoff means the surface edge enters the viewport in the same frame the
+   * transition begins, so it appears alongside — not through — the particle
+   * flow. With this flag the gate opens one measured lead earlier, timed so the
+   * surface edge appears exactly when convergence completes.
+   */
+  revealAtSurface?: boolean;
   /** Optional per-boundary overrides (reusable, configurable). */
   convergeMs?: number;
   flowMs?: number;

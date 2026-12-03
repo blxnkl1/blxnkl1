@@ -35,6 +35,7 @@ interface NarrativeSectionsProps {
   projectCaptionRef: React.RefObject<HTMLElement | null>;
   projectDotsRef: React.RefObject<HTMLElement | null>;
   finaleInnerRef: React.RefObject<HTMLElement | null>;
+  finaleCueRef: React.RefObject<HTMLElement | null>;
 }
 
 function DeckStage({
@@ -125,6 +126,7 @@ export default function NarrativeSections({
   projectCaptionRef,
   projectDotsRef,
   finaleInnerRef,
+  finaleCueRef,
 }: NarrativeSectionsProps) {
   const { intro, philosophy, divisions, projects, research, about, updates, finale } = content;
   const bracketStyle = { ["--n-accent" as string]: theme === "light" ? "#087A49" : "#42E69A" } as CSSProperties;
@@ -201,7 +203,10 @@ export default function NarrativeSections({
           captionLabel={`${content.chapters[3].name[locale]}`}
         />
       </section>
-      <section id="research" className="narrative-panel narrative-research">
+      {/* `data-narrative-surface`: Research's glass panel is the section's own
+          background, so its rounded upper edge is a visual boundary measured
+          independently of the nominal section coordinate. */}
+      <section id="research" className="narrative-panel narrative-research" data-narrative-surface="">
         <div className="narrative-panel-inner">
           <h2 className="narrative-panel-title">{research.title[locale]}</h2>
           <ul className="narrative-panel-cards">
@@ -260,6 +265,22 @@ export default function NarrativeSections({
         <div className="narrative-stage" data-narrative-stage="">
           <div ref={finaleInnerRef as React.RefObject<HTMLDivElement>} className="narrative-finale-inner">
             <h2>{finale.title[locale]}</h2>
+          </div>
+          {/* Section 08's own closing cue, inside the stage so it belongs to the
+              section rather than to the footer. Decorative: no link, no tab
+              stop, no pointer target. Its opacity is scroll-driven from the
+              measured Section 08 progress. */}
+          <div ref={finaleCueRef as React.RefObject<HTMLDivElement>} className="finale-continue" aria-hidden="true">
+            <span className="finale-continue-text">
+              <span className="finale-continue-bracket">[</span>
+              <span>{content.ui.continueCue[locale]}</span>
+              <span className="finale-continue-bracket">]</span>
+            </span>
+            <span className="finale-continue-arrow">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M12 4v14m0 0-5.5-5.5M12 18l5.5-5.5" />
+              </svg>
+            </span>
           </div>
         </div>
       </section>

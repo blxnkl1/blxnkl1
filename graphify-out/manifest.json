@@ -42,9 +42,9 @@
     "semantic_hash": ""
   },
   "next-env.d.ts": {
-    "mtime": 1796251168.0358677,
-    "seen": 1796251202.8119428,
-    "ast_hash": "d0f8375ae1199dc7acd3977fc33b78b8",
+    "mtime": 1796281841.332846,
+    "seen": 1796281885.980601,
+    "ast_hash": "2a74d3909800ca5467fa83b0ab4a4890",
     "semantic_hash": ""
   },
   "next.config.ts": {
@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/NarrativeExperience.tsx": {
-    "mtime": 1796229384.9764497,
-    "seen": 1796240391.477912,
-    "ast_hash": "2588393ed236d613e8d93621eac624bb",
+    "mtime": 1796281807.436913,
+    "seen": 1796281885.980628,
+    "ast_hash": "99be1bef9eb4e5730f9b9f391ba8f375",
     "semantic_hash": ""
   },
   "src/components/narrative/NarrativeHeader.tsx": {
@@ -678,9 +678,9 @@
     "semantic_hash": ""
   },
   "src/components/narrative/transition/useCinematicSectionTransitions.ts": {
-    "mtime": 1796243855.037694,
-    "seen": 1796244502.235187,
-    "ast_hash": "9a475e669347ea635e37c3321accfd6b",
+    "mtime": 1796279719.3774135,
+    "seen": 1796281885.980648,
+    "ast_hash": "2bf54656cceaaa09174f9e4ba189fd3c",
     "semantic_hash": ""
   },
   "src/components/narrative/transition/boundary.ts": {

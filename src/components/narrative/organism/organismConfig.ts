@@ -51,10 +51,12 @@ export function detectOrganismCapability(): OrganismCapability {
   }
   if (coarse) {
     // Touch GPUs have far less fill-rate headroom: start at medium (90k) so the
-    // first drawn frame (and the loader hand-off) stays fast, then let the
-    // measured controller promote capable phones to high (150k). Weak hardware
-    // steps down from here instead of starting overweight.
-    return { start: "medium", max: "high", min: "minimum", reason: "coarse pointer" };
+    // first drawn frame (and the loader hand-off) stays fast. The measured
+    // controller may still step down (low/minimum) when frames are slow, but a
+    // phone is never promoted past the density it started at — the earlier
+    // ceiling of high (150k) let a mid-range Android phone promote itself into
+    // the heaviest desktop particle budget while the page composited on top.
+    return { start: "medium", max: "medium", min: "minimum", reason: "coarse pointer" };
   }
   if (dpr > 2.25 || viewport < 480) {
     return { start: "high", max: "high", min: "minimum", reason: "high density viewport" };

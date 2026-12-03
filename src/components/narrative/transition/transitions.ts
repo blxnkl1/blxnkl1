@@ -32,7 +32,12 @@ import type { CinematicBoundary } from "./types";
 export const CINEMATIC_TRANSITIONS: readonly CinematicBoundary[] = [
   { id: "philosophy-divisions", from: "philosophy", to: "divisions" }, // 02 → 03
   { id: "divisions-projects", from: "divisions", to: "projects" }, // 03 → 04
-  { id: "projects-research", from: "projects", to: "research" }, // 04 → 05 (Research)
+  // 04 → 05 (Research). The Research glass panel is a visual boundary of its
+  // own: its upper edge sits a full viewport past the Projects handoff, so a
+  // handoff-anchored transition reveals it in its very first frame. This
+  // boundary is measured against that surface instead (shared geometry); the
+  // lead is derived from the transition's convergence phase, not tuned by hand.
+  { id: "projects-research", from: "projects", to: "research", revealAtSurface: true },
 ];
 
 /** Stable set of enabled boundary ids. */

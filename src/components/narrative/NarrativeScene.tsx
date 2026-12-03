@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import BrandMark from "@/components/brand/BrandMark";
 import type { Locale } from "@/i18n/config";
+import { detectWebglSupport } from "@/lib/renderQuality";
 import type { NarrativeProgressRef } from "./scroll";
 import type { CinematicTransitionState } from "./transition/types";
 
@@ -56,17 +57,37 @@ interface NarrativeSceneProps {
 export default function NarrativeScene({ progressRef, transitionRef, transitioning, theme, reducedMotion, locale, active, onSceneReady }: NarrativeSceneProps) {
   const [mounted, setMounted] = useState(false);
   const [webgl, setWebgl] = useState<boolean | null>(null);
+  /** Remount key used to rebuild the scene after a lost GL context. */
+  const [sceneKey, setSceneKey] = useState(0);
+  const lossCountRef = useRef(0);
+  const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
-    try {
-      const probe = document.createElement("canvas");
-      const context = probe.getContext("webgl2") ?? probe.getContext("webgl");
-      setWebgl(Boolean(context));
-    } catch {
-      setWebgl(false);
-    }
+    // One shared, self-releasing probe (see `detectWebglSupport`): a second
+    // throwaway context per page load was enough to hit iOS Safari's live-context
+    // cap on navigation and silently drop the live scene.
+    setWebgl(detectWebglSupport());
   }, []);
+
+  /**
+   * iOS/Android drop WebGL contexts under memory pressure or after repeated
+   * navigation. Without a recovery path the canvas keeps its last frame
+   * forever ("the particle animations are missing"); the scene is rebuilt once
+   * the browser has released the old context.
+   */
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || !webgl) return;
+    const onLost = (event: Event) => {
+      event.preventDefault(); // request restoration instead of a dead canvas
+      if (lossCountRef.current >= 2) return;
+      lossCountRef.current += 1;
+      window.setTimeout(() => setSceneKey((key) => key + 1), 250);
+    };
+    host.addEventListener("webglcontextlost", onLost, true);
+    return () => host.removeEventListener("webglcontextlost", onLost, true);
+  }, [webgl]);
 
   const readySentRef = useRef(false);
   const markReady = useCallback(() => {
@@ -94,10 +115,11 @@ export default function NarrativeScene({ progressRef, transitionRef, transitioni
   const fallback = <StaticBackdrop showMark />;
 
   return (
-    <div className="narrative-canvas" aria-hidden="true">
+    <div ref={hostRef} className="narrative-canvas" aria-hidden="true">
       {mounted && webgl ? (
         <SceneBoundary fallback={fallback}>
           <SceneCanvas
+            key={sceneKey}
             progressRef={progressRef}
             transitionRef={transitionRef}
             transitioning={transitioning}

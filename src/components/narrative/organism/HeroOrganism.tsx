@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { clamp, damp, easeOutCubic, smoothstep } from "../math";
-import { isMobileViewport, type NarrativeProgressRef } from "../scroll";
+import type { NarrativeProgressRef } from "../scroll";
 import type { SceneInput } from "../scene/useSceneInput";
 import {
   ORGANISM_PALETTES,
@@ -286,22 +286,21 @@ export default function HeroOrganism({
     }
 
     const intro = reducedMotion ? 1 : easeOutCubic(clamp((nowMs - firstFrameAtRef.current) / 1600));
-    // The organism belongs to the first viewport. Once it has scrolled clear,
-    // stop its draw call and all per-frame work entirely (Philosophy alone is
-    // several screens long). Returning restores it from a clean state.
-    const viewport = Math.max(1, progress.viewportHeight);
-    // Mobile-only refinement: keep the particle object alive through
-    // Section 02 (Philosophy). The hero scroll-away fade is a desktop effect;
-    // on mobile the object stays fully visible while Section 02 is scrolled
-    // and is released only by `divisionsArrival` — i.e. the transition out of
-    // Section 02 (Section 03 entering) — not by leaving the first viewport.
-    // Visibility stays scoped to Hero → Section 02; it is never page-global.
-    const heroOnScreen = isMobileViewport()
-      ? 1
-      : progress.viewportHeight > 0
-        ? 1 - smoothstep(0.92, 1.25, progress.scrollY / viewport)
-        : 1;
-    const visibility = (1 - smoothstep(0.15, 0.85, progress.divisionsArrival)) * heroOnScreen;
+    /**
+     * The organism is the shared visual identity of Sections 01 AND 02. Its
+     * lifetime is therefore tied to Section 02's own measured boundary, not to
+     * the hero leaving the first viewport (which dissolved it the moment
+     * Philosophy began) and not to Section 03's arrival (whose one-viewport
+     * lead-in faded it out during the last stretch of Philosophy).
+     *
+     * `progress.philosophy` is the pinned progress of Section 02 from the shared
+     * geometry model: 0 at the section top, exactly 1 at the Philosophy →
+     * Divisions handoff seam — the same seam the cinematic transition starts
+     * from. The last few percent of that travel release the object, so it is
+     * fully gone before the particle stream takes over, and it returns
+     * symmetrically when scrolling back up. Never page-global.
+     */
+    const visibility = 1 - smoothstep(0.94, 0.999, progress.philosophy);
     const heroVisible = visibility > 0.02 && intro > 0.002;
 
     if (!heroVisible) {

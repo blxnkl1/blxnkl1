@@ -127,6 +127,8 @@ export interface NarrativeContent {
     themeDark: Localized;
     language: Localized;
     sceneNotice: Localized;
+    /** Section 08's closing cue, immediately before the footer. */
+    continueCue: Localized;
   };
 }
 
@@ -492,6 +494,7 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "The 3D scene could not start. The content below still works.",
         fa: "صحنهٔ سه‌بعدی آغاز نشد. محتوای پایین همچنان در دسترس است.",
       },
+      continueCue: { en: "It's not over yet", fa: "هنوز تمام نشده است" },
     },
   },
   fa: {
@@ -603,6 +606,7 @@ export const narrativeContent: Record<Locale, NarrativeContent> = {
         en: "The 3D scene could not start. The content below still works.",
         fa: "صحنهٔ سه‌بعدی آغاز نشد. محتوای پایین همچنان در دسترس است.",
       },
+      continueCue: { en: "It's not over yet", fa: "هنوز تمام نشده است" },
     },
   },
 };

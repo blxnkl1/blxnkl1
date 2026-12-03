@@ -1,4 +1,5 @@
 import type { CinematicBoundary, TransitionDirection } from "./types";
+import type { SectionGeometry } from "../sectionGeometry";
 
 /**
  * Shared boundary geometry + detection for cinematic transitions.
@@ -21,6 +22,10 @@ import type { CinematicBoundary, TransitionDirection } from "./types";
  *   handoff    doc Y / scrollY where `from` releases control
  *              (= fromTop + fromTravel, i.e. its stage bottom reaches the
  *              viewport bottom). The transition GATE opens here.
+ *   reveal     doc Y / scrollY where the target's own visual surface
+ *              (`to.surfaceTop`, e.g. Section 05's glass panel edge) first
+ *              enters the viewport. Only used by boundaries that declare
+ *              `revealAtSurface`; see `surfaceHandoff` below.
  *   toTop      doc Y where `to`'s stage becomes pinned at the viewport top.
  *   toTravel   pinned scroll distance of `to` (0 for non-pinned panels).
  *   entry      doc Y where `to`'s content is actually visible
@@ -78,16 +83,6 @@ export const TRANSITION_COMPLETE = 1;
 /** Progress tolerance treating `p` as 1. */
 export const PROGRESS_EPS = 1e-4;
 
-/** Live measurement context (read once per measurement pass). */
-export interface BoundaryGeometryEnv {
-  scrollY: number;
-  viewportHeight: number;
-  maxScroll: number;
-}
-
-/** The document normal-flow element that renders a pinned stage. */
-const STAGE_SELECTOR = "[data-narrative-stage]";
-
 /** A cinematic boundary resolved against the live document. */
 export interface MeasuredBoundary extends CinematicBoundary {
   /** document top of `from`. */
@@ -106,6 +101,12 @@ export interface MeasuredBoundary extends CinematicBoundary {
   toTravel: number;
   /** doc Y / scrollY where `from` releases control (gate opens). */
   handoff: number;
+  /**
+   * doc Y where `to`'s visible surface edge enters the viewport bottom, when
+   * the boundary is surface-anchored; `null` otherwise. Recorded so the special
+   * handoff is inspectable (and self-checked) rather than implicit in `handoff`.
+   */
+  surfaceReveal: number | null;
   /** doc Y where `to`'s content becomes visible (downward destination). */
   entry: number;
   /** doc Y where `from`'s content is visible again (upward destination). */
@@ -131,114 +132,106 @@ export function clampScroll(v: number, max: number): number {
   return Math.max(0, Math.min(max, v));
 }
 
+/**
+ * Scroll lead (px) that makes a surface edge appear exactly when convergence
+ * completes: with lead L and a remaining viewport V of travel to the surface, the
+ * reveal lands at p = L / (L + V) = TRANSITION_CONVERGE_END ⇒ L = V · e / (1 − e).
+ * Derived from the shared phase distribution, so the surface is always revealed
+ * by the particle flow, never alongside its first frame.
+ */
+export function surfaceRevealLead(viewportHeight: number): number {
+  const viewport = Math.max(1, viewportHeight);
+  const converge = Math.min(0.9, Math.max(0.05, TRANSITION_CONVERGE_END));
+  return viewport * (converge / (1 - converge));
+}
+
 function isFinitePositive(v: number): boolean {
   return Number.isFinite(v) && v > 0;
 }
 
-function docTop(el: Element, scrollY: number): number {
-  return el.getBoundingClientRect().top + scrollY;
-}
-
 /**
- * Measure a section's sticky stage (if any). Stickiness is read from computed
- * style rather than from a class name so the geometry cannot drift from CSS.
+ * Build ONE measured boundary from the SHARED section-geometry snapshot (the
+ * same measurement pass that drives the progress indicator). Returns `null`
+ * when the anchors are inconsistent, so the caller degrades to ordinary
+ * scrolling instead of navigating stale coordinates.
  */
-function stageMetrics(el: HTMLElement): { pinned: boolean; stageHeight: number } {
-  const stage = el.querySelector<HTMLElement>(`:scope > ${STAGE_SELECTOR}`);
-  if (!stage) return { pinned: false, stageHeight: 0 };
-  let position = "";
-  try {
-    position = getComputedStyle(stage).position;
-  } catch {
-    position = "";
-  }
-  if (position !== "sticky") return { pinned: false, stageHeight: 0 };
-  const rect = stage.getBoundingClientRect();
-  return { pinned: true, stageHeight: isFinitePositive(rect.height) ? rect.height : 0 };
+export function boundaryFromSections(
+  boundary: CinematicBoundary,
+  from: SectionGeometry,
+  to: SectionGeometry,
+  viewportHeight: number,
+): MeasuredBoundary | null {
+  if (!from || !to) return null;
+
+  const fromTop = from.top;
+  const toTop = to.targetTop;
+  const fromTravel = from.travel;
+  const toTravel = to.travel;
+
+  // Source release point: for a pinned section its stage stops being pinned;
+  // for a plain panel, the scroll at which the whole panel is on screen.
+  const baseHandoff = from.pinned
+    ? fromTop + fromTravel
+    : fromTop + Math.max(0, from.height - Math.max(1, viewportHeight));
+
+  // Surface-anchored handoff (Section 04 → 05): the gate opens a measured lead
+  // before the target's own surface edge reaches the viewport bottom, so the
+  // edge is still off-screen when the transition starts and is revealed by the
+  // flow instead. Everything scales with the live viewport/section geometry.
+  const reveal =
+    boundary.revealAtSurface && Number.isFinite(to.surfaceTop)
+      ? to.surfaceTop - Math.max(1, viewportHeight)
+      : null;
+  const handoff =
+    reveal === null
+      ? baseHandoff
+      : clampScroll(
+          Math.max(fromTop, reveal - surfaceRevealLead(viewportHeight)),
+          Math.max(fromTop, reveal),
+        );
+
+  // Target content-visible entry (downward destination).
+  const entry = toTop + toTravel * CONTENT_ENTRY_PROGRESS;
+
+  // Symmetric return anchor: the same distance inside `from` measured from
+  // its far edge (upward destination).
+  const returnTo = from.pinned
+    ? fromTop + fromTravel * (1 - CONTENT_ENTRY_PROGRESS)
+    : handoff;
+
+  const valid =
+    Number.isFinite(fromTop) &&
+    isFinitePositive(from.height) &&
+    isFinitePositive(to.height) &&
+    Number.isFinite(handoff) &&
+    Number.isFinite(entry) &&
+    Number.isFinite(returnTo) &&
+    entry > handoff + ARRIVE_EPS &&
+    returnTo <= handoff;
+  // Invalid measurement ⇒ no gate ⇒ ordinary scrolling (never stale values).
+  if (!valid) return null;
+
+  return {
+    ...boundary,
+    fromTop,
+    fromHeight: from.height,
+    fromStageHeight: from.stageHeight,
+    fromPinned: from.pinned,
+    fromTravel,
+    toTop,
+    toHeight: to.height,
+    toStageHeight: to.stageHeight,
+    toPinned: to.pinned,
+    toTravel,
+    handoff,
+    entry,
+    returnTo,
+    surfaceReveal: reveal,
+    toContentTop: null,
+    valid: true,
+  };
 }
 
-/**
- * Resolve ONE boundary against the live DOM. Returns `null` when the sections
- * are missing or the measured anchors are inconsistent (invalid measurement ⇒
- * the caller must fall back to normal scrolling, never to stale coordinates).
- */
-export function measureBoundary(boundary: CinematicBoundary, env: BoundaryGeometryEnv): MeasuredBoundary | null {
-  if (typeof document === "undefined" || typeof window === "undefined") return null;
-  const fromEl = document.getElementById(boundary.from);
-  const toEl = document.getElementById(boundary.to);
-  if (!fromEl || !toEl) return null;
-
-  const { scrollY, viewportHeight } = env;
-  try {
-    const rootStyle = getComputedStyle(document.documentElement);
-    const scrollPaddingTop = parseFloat(rootStyle.scrollPaddingTop) || 0;
-
-    const fromRect = fromEl.getBoundingClientRect();
-    const toRect = toEl.getBoundingClientRect();
-    if (!isFinitePositive(fromRect.height) || !isFinitePositive(toRect.height)) return null;
-
-    const fromTop = fromRect.top + scrollY;
-    const toTop = toRect.top + scrollY - scrollPaddingTop - (parseFloat(getComputedStyle(toEl).scrollMarginTop) || 0);
-
-    const fromStage = stageMetrics(fromEl);
-    const toStage = stageMetrics(toEl);
-
-    const fromTravel = fromStage.pinned ? Math.max(0, fromRect.height - fromStage.stageHeight) : 0;
-    const toTravel = toStage.pinned ? Math.max(0, toRect.height - toStage.stageHeight) : 0;
-
-    // Source release point: for a pinned section its stage stops being pinned;
-    // for a plain panel, the scroll at which the whole panel is on screen.
-    const handoff = fromStage.pinned
-      ? fromTop + fromTravel
-      : fromTop + Math.max(0, fromRect.height - Math.max(1, viewportHeight));
-
-    // Target content-visible entry (downward destination).
-    const entry = toTop + toTravel * CONTENT_ENTRY_PROGRESS;
-
-    // Symmetric return anchor: the same distance inside `from` measured from
-    // its far edge (upward destination).
-    const returnTo = fromStage.pinned
-      ? fromTop + fromTravel * (1 - CONTENT_ENTRY_PROGRESS)
-      : handoff;
-
-    // First content element of a panel target, used to keep the indicator out
-    // of the target's content. Pinned targets are empty at their opening, so
-    // no constraint is needed there.
-    const firstContent = toStage.pinned ? null : (toEl.firstElementChild as HTMLElement | null);
-    const toContentTop = firstContent ? docTop(firstContent, scrollY) : null;
-
-    const valid =
-      Number.isFinite(fromTop) &&
-      Number.isFinite(handoff) &&
-      Number.isFinite(entry) &&
-      Number.isFinite(returnTo) &&
-      entry > handoff + ARRIVE_EPS &&
-      returnTo <= handoff;
-    // Invalid measurement ⇒ no gate ⇒ ordinary scrolling (never stale values).
-    if (!valid) return null;
-
-    return {
-      ...boundary,
-      fromTop,
-      fromHeight: fromRect.height,
-      fromStageHeight: fromStage.stageHeight,
-      fromPinned: fromStage.pinned,
-      fromTravel,
-      toTop,
-      toHeight: toRect.height,
-      toStageHeight: toStage.stageHeight,
-      toPinned: toStage.pinned,
-      toTravel,
-      handoff,
-      entry,
-      returnTo,
-      toContentTop,
-      valid: true,
-    };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The single travelable gate at a scroll position, in EITHER direction.
@@ -267,6 +260,129 @@ export function resolveGate(
     }
   }
   return null;
+}
+
+/* ---- mobile boundary readiness (geometry-point model) ---- */
+
+/**
+ * The ONE coordinate that counts as "this boundary is reached", per direction:
+ *
+ *   down  → `handoff`  the source stage has released its last frame; the next
+ *                      pixel of downward travel belongs to the next section.
+ *   up    → `entry`    the exact coordinate a downward transition lands on, so
+ *                      the way back up is the same seam in reverse.
+ *
+ * Both come from measured section geometry. Neither is a threshold, an
+ * accumulated distance or a scroll-delta: they are the boundary itself.
+ */
+export function boundaryAnchor(boundary: MeasuredBoundary, direction: TransitionDirection): number {
+  return direction === 1 ? boundary.handoff : boundary.entry;
+}
+
+/** A reached boundary + the direction the user is about to travel. */
+export interface BoundaryReadiness {
+  id: string;
+  boundary: MeasuredBoundary;
+  /** Pending travel direction. */
+  direction: TransitionDirection;
+  /** Exact geometry anchor the viewport rests on. */
+  anchor: number;
+  /** Where the transition will land (`entry` down / `returnTo` up). */
+  destination: number;
+}
+
+function readinessFor(
+  boundary: MeasuredBoundary,
+  direction: TransitionDirection,
+  maxScroll: number,
+): BoundaryReadiness | null {
+  if (!isDestinationReachable(boundary, direction, maxScroll)) return null;
+  const anchor = boundaryAnchor(boundary, direction);
+  if (!Number.isFinite(anchor)) return null;
+  return {
+    id: boundary.id,
+    boundary,
+    direction,
+    anchor,
+    destination: destinationFor(boundary, direction, maxScroll),
+  };
+}
+
+/**
+ * Resolve the boundary the viewport has REACHED, in either direction.
+ *
+ * `previousY` is the position before the current scroll tick. A boundary is
+ * reached when the viewport CROSSED its exact anchor between the two reads
+ * (fast flings / coalesced scroll events land several screens past the seam in
+ * one tick, so position matching alone would miss it), or when it is resting
+ * on the anchor within `EDGE_EPS` (reload, resize, completion).
+ *
+ * `options.maxCrossDistancePx` rejects a crossing that came from a teleport
+ * (menu jump, back-to-top, history restore) instead of continuous scrolling: a
+ * jump lands many screens away from the seam it passed, so it never counted as
+ * reaching that boundary (and must never be pulled back to it). This is a
+ * provenance guard, not a gesture threshold — a real scroll tick is far smaller
+ * than one screen.
+ *
+ * Returns the reached boundary closest to the current position. Never returns
+ * a boundary whose destination cannot be reached. Callers must treat the result
+ * as "READY": the anchor is where the viewport belongs until the user's next
+ * directional input.
+ */
+export function resolveBoundaryReadiness(
+  boundaries: readonly MeasuredBoundary[],
+  previousY: number,
+  scrollY: number,
+  maxScroll: number,
+  options: { allowCrossing?: boolean; maxCrossDistancePx?: number } = {},
+): BoundaryReadiness | null {
+  const y = Number.isFinite(scrollY) ? scrollY : 0;
+  const prev = Number.isFinite(previousY) ? previousY : y;
+  const allowCrossing = options.allowCrossing !== false;
+  const maxCrossDistance =
+    options.maxCrossDistancePx === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, options.maxCrossDistancePx);
+
+  let best: BoundaryReadiness | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  const consider = (candidate: BoundaryReadiness | null) => {
+    if (!candidate) return;
+    const distance = Math.abs(y - candidate.anchor);
+    if (distance < bestDistance - 1e-6) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  };
+
+  for (const boundary of boundaries) {
+    const down = boundary.handoff;
+    const up = boundary.entry;
+
+    const crossedDown = allowCrossing && prev < down - EDGE_EPS && y >= down - EDGE_EPS;
+    const crossedUp = allowCrossing && prev > up + EDGE_EPS && y <= up + EDGE_EPS;
+    const restingDown = Math.abs(y - down) <= EDGE_EPS;
+    const restingUp = Math.abs(y - up) <= EDGE_EPS;
+
+    if ((crossedDown && Math.abs(y - down) <= maxCrossDistance) || restingDown) {
+      consider(readinessFor(boundary, 1, maxScroll));
+    }
+    if ((crossedUp && Math.abs(y - up) <= maxCrossDistance) || restingUp) {
+      consider(readinessFor(boundary, -1, maxScroll));
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Whether a READY state still applies at `scrollY`: it survives travel in its
+ * pending direction (the hold corrects any overshoot) and is cleared once the
+ * viewport moves decisively the other way.
+ */
+export function readinessSurvives(readiness: BoundaryReadiness, scrollY: number): boolean {
+  return (scrollY - readiness.anchor) * readiness.direction >= -EDGE_EPS;
 }
 
 /** Raw (unclamped) destination coordinate for a direction. */

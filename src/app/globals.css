@@ -816,6 +816,15 @@
   opacity: 0;
 }
 
+/* The transition driver owns the viewport while it is running. iOS Safari
+   scrolls on the compositor thread, so a new touch gesture must not be able to
+   start a competing native scroll; restoring on release keeps normal scrolling
+   (and pinch-zoom) available outside transitions. */
+html.is-cinematic-transition {
+  touch-action: none;
+  overscroll-behavior-y: none;
+}
+
 .narrative-root.is-reduced .narrative-canvas {
   transition: none;
 }
@@ -1421,6 +1430,102 @@ html.narrative-glitch .narrative-canvas {
 @media (max-width: 900px), (pointer: coarse) {
   .narrative-finale-inner {
     inset-block-end: calc(var(--n-pad) * 2.8 + 32svh);
+  }
+}
+
+/* Section 08 closing cue ---------------------------------------------------
+   "It's not over yet" — the last line of the story, not the first line of the
+   footer. It lives inside Section 08's stage, above the dock and the wireframe
+   wave crest, and is revealed by Section 08's own measured progress. Purely
+   decorative: no pointer target, no added tab stop.
+-------------------------------------------------------------------------- */
+
+.finale-continue {
+  position: absolute;
+  inset-inline: 0;
+  /* Same clearance above the fixed dock that the mobile deck captions use. */
+  inset-block-end: calc(var(--n-pad) * 2.8 + 3.25rem);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  opacity: 0;
+  pointer-events: none;
+  color: var(--primary);
+  /* Scroll drives arrival; this softens the release when the footer takes over. */
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.narrative-root.is-reduced .finale-continue {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .finale-continue {
+    transition: none;
+  }
+}
+
+.finale-continue-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.55em;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.625rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+.finale-continue-bracket {
+  font-size: 1.05em;
+  opacity: 0.55;
+}
+
+.finale-continue-arrow {
+  display: block;
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
+  opacity: 0.85;
+  /* The arrow is the only moving part: a slow, downward drift that reads as
+     "there is more below" without pulling attention from the footer links. */
+  animation: finale-continue-drift 2.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.finale-continue-arrow svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@keyframes finale-continue-drift {
+  0%,
+  100% {
+    transform: translateY(-0.12em);
+    opacity: 0.55;
+  }
+  45% {
+    transform: translateY(0.22em);
+    opacity: 0.95;
+  }
+}
+
+[dir="rtl"] .finale-continue-text,
+:lang(fa) .finale-continue-text {
+  font-family: var(--font-vazirmatn), sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .finale-continue-arrow {
+    animation: none;
   }
 }
 
@@ -2233,6 +2338,11 @@ html.narrative-glitch .narrative-canvas {
   .narrative-caption,
   .narrative-dots {
     inset-block-end: calc(var(--n-pad) * 2.8 + 3.25rem);
+  }
+
+  /* Keep the Section 08 closing cue clear of the dock's touch row. */
+  .finale-continue {
+    inset-block-end: calc(var(--n-pad) * 2.8 + 4.75rem);
   }
 }
 

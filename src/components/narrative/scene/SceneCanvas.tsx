@@ -60,9 +60,11 @@ function SceneContents({
     return {
       galaxyCount: count,
       // The Canvas is the single owner of the drawing-buffer resolution. Touch
-      // GPUs are fill-rate bound, so their cap is a little lower; particle
-      // counts (the recognised density) are untouched.
-      dprMax: signals.coarsePointer ? Math.min(budget.dprCap, 1.25) : budget.dprCap,
+      // GPUs are fill-rate bound and every particle is a blended sprite, so the
+      // mobile buffer is capped at 1: the same particles, shape, density and
+      // interaction at CSS-pixel size, at roughly a quarter of the fragment
+      // work on a mid-range Android phone. Desktop is untouched.
+      dprMax: signals.coarsePointer ? Math.min(budget.dprCap, 1) : budget.dprCap,
       antialias: budget.antialias,
       sizeScale: galaxySizeCompensation(count),
     };

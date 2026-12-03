@@ -25,13 +25,18 @@ import {
 import {
   ARRIVE_EPS,
   PROGRESS_EPS,
+  boundaryAnchor,
+  boundaryFromSections,
   destinationFor,
   isDestinationReachable,
-  measureBoundary,
+  readinessSurvives,
+  resolveBoundaryReadiness,
   resolveGate,
   type BoundaryGate,
+  type BoundaryReadiness,
   type MeasuredBoundary,
 } from "./boundary";
+import { activeSectionId, measureSectionGeometry } from "../sectionGeometry";
 
 /**
  * Internal lifecycle snapshot. `boundaryId`/`canGoDown`/`canGoUp` are only
@@ -55,6 +60,16 @@ const WATCHDOG_MARGIN_MS = 3000;
  * treated as proof that a frame was rendered.
  */
 const RENDER_ACK_TIMEOUT_MS = 1500;
+/**
+ * Boundary hold: while a boundary is READY, travel beyond its anchor is
+ * corrected back to the measured seam (momentum, fling, coalesced scroll
+ * events). This is geometry, not a threshold: the page can never drift into
+ * the next section's empty entry band while it waits for the user's input.
+ * `HOLD_EPS` is sub-pixel, so no intentional movement is ever stolen.
+ */
+const HOLD_EPS = 0.5;
+/** How long the hold keeps correcting after the last overshoot was seen (ms). */
+const HOLD_WINDOW_MS = 3200;
 const SCROLL_KEYS = new Set([
   "ArrowDown",
   "PageDown",
@@ -150,30 +165,6 @@ function readScrollY(): number {
   return Number.isFinite(y) ? y : 0;
 }
 
-/** A section's document-space top, captured during a measurement pass. */
-interface SectionTop {
-  id: string;
-  top: number;
-}
-
-/**
- * Active section from cached tops using the SAME midpoint rule as
- * `NarrativeExperience`. Reading it from the measurement cache — instead of
- * `querySelectorAll` + a rect per section on every frame — keeps finalization
- * free of forced layout during the last stretch of every transition.
- */
-function chapterFromTops(
-  tops: readonly SectionTop[],
-  scrollY: number,
-  viewport: number,
-): string | null {
-  let current: string | null = null;
-  const midpoint = scrollY + viewport * 0.5;
-  for (const section of tops) {
-    if (midpoint >= section.top) current = section.id;
-  }
-  return current;
-}
 
 /**
  * Reusable scroll + scene wiring for cinematic particle data-flow transitions.
@@ -214,8 +205,8 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
   const transitionRef = useRef<CinematicTransitionState>(createCinematicTransitionState());
   const boundariesRef = useRef<MeasuredBoundary[]>([]);
-  /** Section tops published by the latest measurement pass (no per-frame DOM reads). */
-  const sectionTopsRef = useRef<SectionTop[]>([]);
+  /** Section geometry published by the latest measurement pass (no per-frame DOM reads). */
+  const sectionTopsRef = useRef<ReturnType<typeof measureSectionGeometry>["sections"]>([]);
   const sourcesRef = useRef<readonly CinematicBoundary[]>(boundaries);
 
   const activeRef = useRef(false);
@@ -253,6 +244,19 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   /** Current lifecycle state; single source of truth for mobile triggering. */
   const lifecycleRef = useRef<MobileTransitionLifecycle>(NORMAL_LIFECYCLE);
   const [transitionState, setTransitionState] = useState<SectionTransitionState>("NORMAL");
+  /** Boundary the viewport has reached, with the exact seam it rests on. */
+  const readinessRef = useRef<BoundaryReadiness | null>(null);
+  /** Scroll position of the previous readiness evaluation (crossing detection). */
+  const lastScrollYRef = useRef<number | null>(null);
+  /** Sub-pixel hold loop that keeps the viewport on the reached seam. */
+  const holdRafRef = useRef(0);
+  const holdDeadlineRef = useRef(0);
+  /**
+   * While an in-page navigation (anchor jump, history move) is settling, the
+   * boundary model is paused. Such a jump passes seams by design; it is not a
+   * section entry and must not be arrested or converted into a transition.
+   */
+  const programmaticNavUntilRef = useRef(0);
 
   // ---- stable scroll lock (idempotent): single scroll driver, kill competitors ----
   const lockScroll = useCallback(() => {
@@ -263,6 +267,13 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     // disable native smooth scrolling + scroll anchoring while WE drive scroll
     root.style.scrollBehavior = "auto";
     root.style.overflowAnchor = "none";
+    //
+    // Safari/iOS keeps touch scrolling on the compositor thread. While the
+    // driver owns the viewport, a new touch gesture must not be able to start
+    // a competing native scroll (the classic "the page never moved" symptom);
+    // `touch-action: none` stops gestures BEFORE they begin. It is scoped to
+    // the transition and removed on release.
+    root.classList.add("is-cinematic-transition");
     // cancel any in-flight native (smooth) scroll at the current position
     try {
       window.scrollTo(0, readScrollY());
@@ -276,6 +287,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     if (typeof document === "undefined" || !lockedRef.current) return;
     const root = document.documentElement;
     // restore original scrolling configuration
+    root.classList.remove("is-cinematic-transition");
     root.style.scrollBehavior = savedScrollBehaviorRef.current || "";
     root.style.overflowAnchor = savedOverflowAnchorRef.current || "";
     lockedRef.current = false;
@@ -310,21 +322,41 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
   }, []);
 
   /**
-   * Recompute measured boundaries from the live DOM. Every anchor is measured
-   * fresh (section + pinned stage geometry) so a boundary is never navigated
-   * with stale coordinates; a measurement that fails is simply absent from the
-   * gate, which degrades to ordinary scrolling.
+   * Recompute measured boundaries from the live DOM.
+   *
+   * ONE measurement pass over every section that participates in a boundary
+   * (plus the sections needed to identify the active chapter), shared with the
+   * progress indicator's geometry model. Anchors are always fresh, and a
+   * measurement that fails is simply absent from the gate, which degrades to
+   * ordinary scrolling rather than stale coordinates.
    */
   const measure = useCallback(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
-    const viewport = Math.max(1, window.innerHeight);
-    const env = { scrollY: readScrollY(), viewportHeight: viewport, maxScroll: scrollMax() };
-    const measured: MeasuredBoundary[] = [];
 
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const push = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      ids.push(id);
+    };
     for (const boundary of sourcesRef.current) {
       // Only enabled boundaries (single source of truth) are ever measured.
       if (!isCinematicBoundary(boundary.id)) continue;
-      const result = measureBoundary(boundary, env);
+      push(boundary.from);
+      push(boundary.to);
+    }
+
+    const snapshot = measureSectionGeometry(ids);
+    const viewport = snapshot.viewportHeight || Math.max(1, window.innerHeight);
+    const measured: MeasuredBoundary[] = [];
+
+    for (const boundary of sourcesRef.current) {
+      if (!isCinematicBoundary(boundary.id)) continue;
+      const from = snapshot.byId.get(boundary.from);
+      const to = snapshot.byId.get(boundary.to);
+      if (!from || !to) continue;
+      const result = boundaryFromSections(boundary, from, to, viewport);
       if (result) measured.push(result);
     }
 
@@ -333,12 +365,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
     // Publish section tops from the same measurement so completion checks never
     // need to read the DOM per frame.
-    const tops = new Map<string, number>();
-    for (const boundary of measured) {
-      tops.set(boundary.from, boundary.fromTop);
-      tops.set(boundary.to, boundary.toTop);
-    }
-    sectionTopsRef.current = Array.from(tops, ([id, top]) => ({ id, top })).sort((a, b) => a.top - b.top);
+    sectionTopsRef.current = [...snapshot.sections].sort((a, b) => a.top - b.top);
   }, []);
 
   /** Write lifecycle ref + mirror the (stable) state for consumers. */
@@ -347,40 +374,142 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     setTransitionState((current) => (current === next.state ? current : next.state));
   }, []);
 
+  const cancelHold = useCallback(() => {
+    if (holdRafRef.current) cancelAnimationFrame(holdRafRef.current);
+    holdRafRef.current = 0;
+  }, []);
+
+  /**
+   * Keep the viewport on the measured seam while a boundary is READY.
+   *
+   * The section has ended at that exact coordinate; without the hold, native
+   * momentum/fling (or coalesced scroll events) can carry the viewport deep into
+   * the next section before the user's next input, which is why transitions
+   * previously fired late — or not at all once the old band had been crossed.
+   * Only travel in the pending direction is corrected, only beyond sub-pixel
+   * `HOLD_EPS`, and only for the momentum window after the seam was reached.
+   */
+  const ensureHold = useCallback(() => {
+    if (typeof window === "undefined") return;
+    holdDeadlineRef.current = performance.now() + HOLD_WINDOW_MS;
+    if (holdRafRef.current) return;
+    if (!readinessRef.current || activeRef.current) return;
+
+    const tick = () => {
+      holdRafRef.current = 0;
+      const ready = readinessRef.current;
+      if (!ready || activeRef.current) return;
+      const y = readScrollY();
+      if ((y - ready.anchor) * ready.direction > HOLD_EPS) {
+        try {
+          window.scrollTo(0, ready.anchor);
+        } catch {
+          /* a failed hold write must not break the lifecycle */
+        }
+      }
+      if (performance.now() < holdDeadlineRef.current) {
+        holdRafRef.current = requestAnimationFrame(tick);
+      }
+    };
+    holdRafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const clearReadiness = useCallback(() => {
+    readinessRef.current = null;
+    lastScrollYRef.current = null;
+    cancelHold();
+  }, [cancelHold]);
+
+  /**
+   * Recompute the reached boundary from measured geometry + the ACTUAL viewport.
+   *
+   * A boundary is reached by CROSSING its exact anchor (handoff down / entry up)
+   * or by resting on it — never by distance, velocity, wheel delta or an
+   * IntersectionObserver threshold. `allowCrossing` is false for layout-driven
+   * calls (resize/orientation/completion), where a moved anchor is not user
+   * intent.
+   */
+  const refreshMobileReadiness = useCallback(
+    (allowCrossing: boolean): BoundaryReadiness | null => {
+      if (typeof window === "undefined") return null;
+      if (!isMobileViewport()) {
+        readinessRef.current = null;
+        lastScrollYRef.current = null;
+        return null;
+      }
+      const y = readScrollY();
+      const previous = lastScrollYRef.current;
+      lastScrollYRef.current = y;
+
+      const existing = readinessRef.current;
+      if (existing && readinessSurvives(existing, y)) return existing;
+      readinessRef.current = null;
+
+      const next = resolveBoundaryReadiness(
+        boundariesRef.current,
+        previous ?? y,
+        y,
+        scrollMax(),
+        {
+          allowCrossing,
+          // A crossing only counts when this tick ended within one viewport of
+          // the seam: continuous scrolling stays far below that, while a menu /
+          // back-to-top jump lands whole sections away and must not arm (or be
+          // pulled back to) a boundary it teleported across.
+          maxCrossDistancePx: Math.max(1, window.innerHeight),
+        },
+      );
+      readinessRef.current = next;
+      return next;
+    },
+    [],
+  );
+
   /**
    * Recompute the explicit transition state from ACTUAL scroll position +
    * measured section geometry. Mobile-only; desktop stays `NORMAL`.
    *
    *   active transition         → TRANSITIONING
-   *   measured boundary reached → READY (+ which directions are travelable)
+   *   measured boundary reached → READY (+ which direction is pending)
    *   otherwise                 → NORMAL
    *
-   * Readiness uses the same `resolveGate` as triggering (no arbitrary
-   * scroll-delta; no accumulated distance; no velocity). Safe to call on any
-   * scroll / resize / layout / completion event; idempotent.
+   * Safe to call on any scroll / resize / layout / completion event; idempotent.
    */
-  const updateMobileLifecycle = useCallback(() => {
-    if (typeof window === "undefined") return;
-    if (!isMobileViewport()) {
-      if (lifecycleRef.current.state !== "NORMAL") setLifecycle(NORMAL_LIFECYCLE);
-      return;
-    }
-    if (activeRef.current) {
-      setLifecycle({
-        state: "TRANSITIONING",
-        boundaryId: activeBoundaryRef.current?.id ?? lifecycleRef.current.boundaryId,
-        canGoDown: false,
-        canGoUp: false,
-      });
-      return;
-    }
-    const gate = resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin());
-    if (gate) {
-      setLifecycle({ state: "READY", boundaryId: gate.id, canGoDown: gate.canGoDown, canGoUp: gate.canGoUp });
-    } else {
-      setLifecycle(NORMAL_LIFECYCLE);
-    }
-  }, [setLifecycle]);
+  const updateMobileLifecycle = useCallback(
+    (allowCrossing = true) => {
+      if (typeof window === "undefined") return;
+      const navigatingProgrammatically = performance.now() < programmaticNavUntilRef.current;
+      if (!isMobileViewport() || disabledRef.current || navigatingProgrammatically) {
+        // Disabled (menu open / not ready / programmatic navigation): the model
+        // is paused, so no boundary can be armed and no hold can fight the page.
+        clearReadiness();
+        if (lifecycleRef.current.state !== "NORMAL") setLifecycle(NORMAL_LIFECYCLE);
+        return;
+      }
+      if (activeRef.current) {
+        setLifecycle({
+          state: "TRANSITIONING",
+          boundaryId: activeBoundaryRef.current?.id ?? lifecycleRef.current.boundaryId,
+          canGoDown: false,
+          canGoUp: false,
+        });
+        return;
+      }
+      const ready = refreshMobileReadiness(allowCrossing);
+      if (ready) {
+        setLifecycle({
+          state: "READY",
+          boundaryId: ready.id,
+          canGoDown: ready.direction === 1,
+          canGoUp: ready.direction === -1,
+        });
+        ensureHold();
+      } else {
+        setLifecycle(NORMAL_LIFECYCLE);
+      }
+    },
+    [clearReadiness, ensureHold, refreshMobileReadiness, setLifecycle],
+  );
 
   /** Recompute a live boundary's stops (resize / layout) without losing identity. */
   const refreshBoundary = useCallback(
@@ -456,8 +585,11 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       // restored at the destination above). Never left stuck in TRANSITIONING.
       if (isMobileViewport()) {
         setLifecycle({ state: "COMPLETED", boundaryId: null, canGoDown: false, canGoUp: false });
+        clearReadiness();
         try {
-          updateMobileLifecycle();
+          // Layout-driven: the viewport was placed at the destination above, so
+          // a boundary is re-armed only where the geometry actually says one is.
+          updateMobileLifecycle(false);
         } catch {
           setLifecycle(NORMAL_LIFECYCLE);
         }
@@ -467,6 +599,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
     [
       cancelFrame,
       clearAckWatchdog,
+      clearReadiness,
       clearWatchdog,
       destinationForBoundary,
       measure,
@@ -587,10 +720,10 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         const progressComplete = controller.isProgressComplete(actualY);
         const dispersionFinal = state.active && state.progress >= 1 - PROGRESS_EPS;
         const target = controller.targetChapter;
-        const tops = sectionTopsRef.current;
+        const sections = sectionTopsRef.current;
         const chapterActive = target
-          ? tops.length === 0 ||
-            chapterFromTops(tops, actualY, Math.max(1, window.innerHeight)) === target
+          ? sections.length === 0 ||
+            activeSectionId(sections, actualY, Math.max(1, window.innerHeight)) === target
           : true;
 
         // NOTE: `atDest` alone is NEVER sufficient — the published progress must
@@ -705,18 +838,41 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
       // Fresh measurements so layout shifts can't strand us.
       measure();
-      const scrollY = readScrollY();
+      const mobile = isMobileViewport();
+      const ready = mobile ? readinessRef.current : null;
 
-      // Only a gate that is actually open right now may be triggered, and only
-      // in a direction that gate allows. Shared `resolveGate` — exactly the
-      // same measured geometry navigation uses.
-      const gate = resolveGate(boundariesRef.current, scrollY, gateOpenMargin());
-      if (!gate || gate.id !== id) return;
-      const direction: TransitionDirection = directionOverride ?? (gate.canGoDown ? 1 : -1);
-      if (direction === 1 && !gate.canGoDown) return;
-      if (direction === -1 && !gate.canGoUp) return;
+      let boundary: MeasuredBoundary;
+      let direction: TransitionDirection;
+      let startY = readScrollY();
 
-      const boundary = gate.boundary;
+      if (mobile) {
+        // MOBILE is triggered ONLY from a measured READY boundary: the viewport
+        // rests on the exact seam, so the transition starts from geometry, not
+        // from wherever momentum happened to stop. One transition per boundary
+        // entry — `activeRef` blocks repeats while this one runs.
+        if (!ready || ready.id !== id) return;
+        const fresh = boundariesRef.current.find((candidate) => candidate.id === id);
+        if (!fresh) return;
+        boundary = fresh;
+        direction = directionOverride ?? ready.direction;
+        if (direction !== ready.direction) return;
+
+        // Deterministic start: correct any residual drift to the measured seam
+        // BEFORE the start position is captured.
+        const anchor = boundaryAnchor(fresh, direction);
+        if (Math.abs(readScrollY() - anchor) > HOLD_EPS) snapToDestination(anchor);
+        startY = readScrollY();
+      } else {
+        // DESKTOP (unchanged): only a gate that is actually open right now may
+        // be triggered, and only in a direction that gate allows.
+        const gate = resolveGate(boundariesRef.current, startY, gateOpenMargin());
+        if (!gate || gate.id !== id) return;
+        boundary = gate.boundary;
+        direction = directionOverride ?? (gate.canGoDown ? 1 : -1);
+        if (direction === 1 && !gate.canGoDown) return;
+        if (direction === -1 && !gate.canGoUp) return;
+      }
+
       const maxScroll = scrollMax();
 
       // Unreachable destination ⇒ do not start a cinematic transition on stale
@@ -725,7 +881,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
       const target = destinationFor(boundary, direction, maxScroll);
       // Distance in direction of travel; <= tolerance means already arrived.
-      const distance = direction === 1 ? target - scrollY : scrollY - target;
+      const distance = direction === 1 ? target - startY : startY - target;
       if (distance <= ARRIVE_EPS) return;
 
       const reducedNow = reducedRef.current;
@@ -733,8 +889,10 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       activeBoundaryRef.current = boundary;
       directionRef.current = direction;
       // State machine: READY → TRANSITIONING. `activeRef` already blocks any
-      // duplicate trigger; gesture state is reset by callers.
+      // duplicate trigger; the reached boundary + its hold are cleared so no
+      // scroll correction fights the driver.
       if (isMobileViewport()) {
+        clearReadiness();
         setLifecycle({ state: "TRANSITIONING", boundaryId: id, canGoDown: false, canGoUp: false });
       }
 
@@ -774,7 +932,6 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         });
         controllerRef.current = controller;
 
-        const startY = readScrollY();
         controller.start(boundary, { reducedMotion: reducedNow, aspect, direction, startY, destY: target, maxScroll });
 
         // captured scroll start; single controlled-scroll plan
@@ -807,7 +964,18 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         release(true);
       }
     },
-    [armWatchdog, endTransition, lockScroll, measure, notify, release, runFrame, setLifecycle],
+    [
+      armWatchdog,
+      clearReadiness,
+      endTransition,
+      lockScroll,
+      measure,
+      notify,
+      release,
+      runFrame,
+      setLifecycle,
+      snapToDestination,
+    ],
   );
 
   // ---- sync props into refs (no render-time writes) ----
@@ -841,27 +1009,25 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
      * MOBILE boundary-triggered trigger check. Readiness comes ONLY from
      * measured section geometry + actual scroll position (state `READY`); the
      * first intentional movement matching the intended direction triggers.
-     * No minimum distance, no velocity, no second gesture. Returns true when
-     * a transition was started.
+     * No minimum distance, no accumulated movement, no velocity, no second
+     * gesture. Returns true when a transition was started.
      */
     const mobileDirectionalTrigger = (
       direction: TransitionDirection,
       event: { cancelable: boolean; preventDefault: () => void },
       target: EventTarget | null,
     ): boolean => {
-      if (disabledRef.current) return false;
+      if (disabledRef.current || activeRef.current) return false;
+      // Re-derive the reached boundary from actual geometry. Cheapest checks
+      // first: no target inspection until the viewport really is on a seam.
+      updateMobileLifecycle();
+      const ready = readinessRef.current;
+      if (!ready || ready.direction !== direction) return false;
       // Never let controls or nested scrollable regions start a transition.
       if (isInteractiveTarget(target) || isScrollableTouchTarget(target)) return false;
-      // Fresh measurements + actual scroll position; controller must be READY.
-      updateMobileLifecycle();
-      const lifecycle = lifecycleRef.current;
-      if (lifecycle.state !== "READY") return false;
-      const id = lifecycle.boundaryId;
-      if (!id) return false;
-      // Only trigger when the movement direction matches the intended one.
-      if (direction === 1 ? !lifecycle.canGoDown : !lifecycle.canGoUp) return false;
+      // One intentional input is enough — no distance, velocity or delta.
       if (event.cancelable) event.preventDefault();
-      trigger(id, direction);
+      trigger(ready.id, direction);
       return true;
     };
 
@@ -874,9 +1040,10 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
 
       // ---- MOBILE: boundary-triggered; direction only, no minimum magnitude ----
       if (isMobileViewport()) {
-        // Horizontal-dominated wheel and zero vertical delta are not intent.
+        // Zero vertical delta is not intent; any non-zero sign is. No minimum
+        // wheel delta, no accumulation, no velocity, no horizontal-magnitude
+        // comparison. Interactive controls / nested scrollers are excluded.
         if (event.deltaY === 0) return;
-        if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
         const direction: TransitionDirection = event.deltaY > 0 ? 1 : -1;
         mobileDirectionalTrigger(direction, event, event.target);
         return;
@@ -909,6 +1076,22 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       }
       if (disabledRef.current) return;
       if (event.repeat) return; // keyboard auto-repeat cannot re-trigger / skip
+
+      // ---- MOBILE: same measured READY seam as touch (no interval gate) ----
+      if (isMobileViewport()) {
+        updateMobileLifecycle();
+        const ready = readinessRef.current;
+        if (!ready) return;
+        const downKey = isDownwardKey(event.key);
+        const upKey = isUpwardKey(event.key);
+        const spaceKey = event.key === " " || event.key === "Spacebar" || event.key === "Space";
+        if (!downKey && !upKey && !spaceKey) return;
+        const direction: TransitionDirection = downKey ? 1 : upKey ? -1 : ready.direction;
+        if (direction !== ready.direction) return;
+        event.preventDefault();
+        trigger(ready.id, direction);
+        return;
+      }
 
       const gate = resolveGate(boundariesRef.current, readScrollY(), gateOpenMargin());
       if (!gate) return;
@@ -1006,11 +1189,19 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       // ---- MOBILE: trigger on FIRST intentional directional move when READY ----
       if (isMobileViewport()) {
         if (touchExcluded) return;
-        // A tap without movement must not trigger; horizontal-dominated ignored.
-        if (dx === 0 && dy === 0) return;
-        if (dy === 0) return; // no vertical intent
-        if (Math.abs(dy) < Math.abs(dx)) return; // horizontal-dominated
-        const direction: TransitionDirection = dy < 0 ? 1 : -1; // finger up → scroll down
+        // Per-event movement: direction comes from the SIGN of this event's
+        // movement only — never from accumulated distance or magnitude, and
+        // there is no minimum delta or velocity. A tap without movement, or an
+        // event with no vertical component, is ignored.
+        const lastX = touchLastX;
+        const lastY = touchLastY;
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+        const incX = t.clientX - lastX;
+        const incY = t.clientY - lastY;
+        if (incX === 0 && incY === 0) return; // tap without movement
+        if (incY === 0) return; // no vertical intent in this event
+        const direction: TransitionDirection = incY < 0 ? 1 : -1; // finger up → scroll down
         if (mobileDirectionalTrigger(direction, event, event.target)) resetTouch();
         return;
       }
@@ -1115,8 +1306,9 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       resizeRafRef.current = requestAnimationFrame(() => {
         resizeRafRef.current = 0;
         measure();
-        // Viewport/layout changed: re-derive boundary readiness safely.
-        updateMobileLifecycle();
+        // Viewport/layout changed: a moved anchor is not user intent, so only
+        // resting-on-a-seam readiness is re-derived (never a synthetic crossing).
+        updateMobileLifecycle(false);
         if (activeRef.current) {
           const aspect = viewportAspect(window.innerWidth, window.innerHeight);
           transitionRef.current.aspect = aspect;
@@ -1154,7 +1346,7 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
         }
       } else {
         measure();
-        updateMobileLifecycle();
+        updateMobileLifecycle(false);
       }
     };
 
@@ -1163,6 +1355,15 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       safeComplete();
     };
     const onPageShow = () => safeComplete();
+
+    // In-page navigation (back-to-top, skip link, menu anchor, history) is a
+    // deliberate jump across sections, not a boundary entry: pause the model
+    // while it settles so nothing is armed or held on the way.
+    const onInPageNavigation = () => {
+      programmaticNavUntilRef.current = performance.now() + 1600;
+      clearReadiness();
+      if (isMobileViewport()) setLifecycle(NORMAL_LIFECYCLE);
+    };
 
     // Boundary-triggered readiness tracks ACTUAL scroll position; the gate is
     // recomputed from measured geometry on every scroll tick (no scroll-distance
@@ -1181,10 +1382,17 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       updateMobileLifecycle();
     }, 400);
 
+    // iOS Safari collapses/expands its browser UI without a layout change; the
+    // visual viewport resize is the reliable notification there.
+    const visualViewport = window.visualViewport ?? null;
+
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
     window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("hashchange", onInPageNavigation);
+    window.addEventListener("popstate", onInPageNavigation);
+    visualViewport?.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", onVisibility);
 
     let ro: ResizeObserver | undefined;
@@ -1202,16 +1410,28 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
       window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("hashchange", onInPageNavigation);
+      window.removeEventListener("popstate", onInPageNavigation);
+      visualViewport?.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       ro?.disconnect();
     };
-  }, [armAckWatchdog, finishFallback, measure, release, updateMobileLifecycle]);
+  }, [
+    armAckWatchdog,
+    clearReadiness,
+    finishFallback,
+    measure,
+    release,
+    setLifecycle,
+    updateMobileLifecycle,
+  ]);
 
   // react to disabled changes; complete + release any lock
   useEffect(() => {
     if (!disabled) return;
+    clearReadiness();
     if (activeRef.current) release(true);
-  }, [disabled, release]);
+  }, [clearReadiness, disabled, release]);
 
   // cleanup on unmount: cancel rAF, cancel, release scroll lock, notify
   useEffect(() => {
@@ -1221,6 +1441,10 @@ export function useCinematicSectionTransitions(options: UseCinematicSectionTrans
       generationRef.current += 1;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
+      readinessRef.current = null;
+      lastScrollYRef.current = null;
+      if (holdRafRef.current) cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = 0;
       if (watchdogRef.current) clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
       if (resizeRafRef.current) cancelAnimationFrame(resizeRafRef.current);
